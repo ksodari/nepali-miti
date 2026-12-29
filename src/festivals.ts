@@ -2,7 +2,17 @@
  * Festival / public-holiday layer. Per-year data packs are loaded only
  * through this subpath (`nepali-miti/festivals`), keeping the core tiny.
  */
-import { assertBsDate, bsToSerial, type AdDate, type BsDate } from "./core.js";
+import {
+  assertBsDate,
+  bsToSerial,
+  isWorkingDay as coreIsWorkingDay,
+  nextWorkday as coreNextWorkday,
+  previousWorkday as corePreviousWorkday,
+  workdaysBetween as coreWorkdaysBetween,
+  type AdDate,
+  type BsDate,
+  type WeekendOptions,
+} from "./core.js";
 import { InvalidDateError } from "./errors.js";
 import { FESTIVALS_2083 } from "./data/festivals-2083.js";
 
@@ -31,38 +41,147 @@ export function festivalYears(): number[] {
   return [...PACKS.keys()];
 }
 
-/** All festivals in a BS year (empty array if no pack for that year). */
-export function festivalsInYear(year: number): readonly Festival[] {
-  if (!Number.isSafeInteger(year)) throw new InvalidDateError("year must be an integer");
-  return PACKS.get(year) ?? [];
+export interface FestivalFilterOptions {
+  /** Scope or scopes to include, e.g. "national" or ["national", "kathmandu-valley"]. */
+  scope?: string | readonly string[];
+  /** Type or types to include. */
+  type?: FestivalType | readonly FestivalType[];
+}
+const FESTIVAL_TYPES: readonly string[] = Object.freeze(["public-holiday", "festival"]);
+function filterPredicate(
+  options?: FestivalFilterOptions,
+): (f: Festival) => boolean {
+  if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options)))
+    throw new InvalidDateError("Options must be an object");
+  const toList = (value: unknown, name: string): string[] | undefined => {
+    if (value === undefined) return undefined;
+    const list = Array.isArray(value) ? value : [value];
+    if (list.length > 32) throw new InvalidDateError(`${name} filter has too many entries`);
+    for (const item of list) {
+      if (typeof item !== "string" || item.length === 0 || item.length > 64)
+        throw new InvalidDateError(`${name} filter entries must be short strings`);
+    }
+    return [...list];
+  };
+  const scopes = toList(options?.scope, "scope");
+  const types = toList(options?.type, "type");
+  if (types) {
+    for (const t of types) {
+      if (!FESTIVAL_TYPES.includes(t)) throw new InvalidDateError("Unknown festival type filter");
+    }
+  }
+  return (f) =>
+    (scopes === undefined || scopes.includes(f.scope)) &&
+    (types === undefined || types.includes(f.type));
 }
 
-/** Festivals falling on a BS date. */
-export function festivalsOn(date: BsDate): Festival[] {
+/** All festivals in a BS year (empty array if no pack for that year). */
+export function festivalsInYear(
+  year: number,
+  options?: FestivalFilterOptions,
+): readonly Festival[] {
+  if (!Number.isSafeInteger(year)) throw new InvalidDateError("year must be an integer");
+  const pack = PACKS.get(year) ?? [];
+  return options === undefined ? pack : pack.filter(filterPredicate(options));
+}
+
+/** Festivals falling on a BS date, optionally filtered by scope/type. */
+export function festivalsOn(date: BsDate, options?: FestivalFilterOptions): Festival[] {
   const d = assertBsDate(date);
+  const matches = filterPredicate(options);
   return festivalsInYear(d.year).filter(
-    (f) => f.bs.month === d.month && f.bs.day === d.day,
+    (f) => f.bs.month === d.month && f.bs.day === d.day && matches(f),
   );
 }
 
-/** True if the date is a public holiday (any scope) in the data pack. */
-export function isPublicHoliday(date: BsDate): boolean {
-  return festivalsOn(date).some((f) => f.type === "public-holiday");
+/** True if the date is a public holiday in the data pack (filterable scope). */
+export function isPublicHoliday(date: BsDate, options?: FestivalFilterOptions): boolean {
+  filterPredicate(options); // validate shape before spreading
+  return festivalsOn(date, { ...options, type: "public-holiday" }).length > 0;
 }
 
 /** Next `count` festivals on/after `from` (across packed years). */
-export function upcomingFestivals(from: BsDate, count = 5): Festival[] {
+export function upcomingFestivals(
+  from: BsDate,
+  count = 5,
+  options?: FestivalFilterOptions,
+): Festival[] {
   const d = assertBsDate(from);
   if (!Number.isSafeInteger(count) || count < 0 || count > 366) {
     throw new InvalidDateError("count must be an integer between 0 and 366");
   }
+  const matches = filterPredicate(options);
   const start = bsToSerial(d);
   const all: Festival[] = [];
   for (const pack of PACKS.values()) {
-    for (const f of pack) if (bsToSerial(f.bs) >= start) all.push(f);
+    for (const f of pack) if (bsToSerial(f.bs) >= start && matches(f)) all.push(f);
   }
   all.sort((a, b) => bsToSerial(a.bs) - bsToSerial(b.bs));
   return all.slice(0, count);
+}
+
+/**
+ * Public holidays from start to end inclusive, sorted. Scope/type filters
+ * apply; without a type filter only public holidays are returned.
+ */
+export function holidaysBetween(
+  start: BsDate,
+  end: BsDate,
+  options?: FestivalFilterOptions,
+): Festival[] {
+  const s = bsToSerial(start);
+  const e = bsToSerial(end);
+  if (s > e) throw new InvalidDateError("Interval start is after its end");
+  filterPredicate(options); // validate shape before spreading
+  const matches = filterPredicate(
+    options?.type === undefined ? { ...options, type: "public-holiday" } : options,
+  );
+  const all: Festival[] = [];
+  for (const pack of PACKS.values()) {
+    for (const f of pack) {
+      const serial = bsToSerial(f.bs);
+      if (serial >= s && serial <= e && matches(f)) all.push(f);
+    }
+  }
+  all.sort((a, b) => bsToSerial(a.bs) - bsToSerial(b.bs));
+  return all;
+}
+
+/*
+ * Holiday-aware workdays. Default scope is "national" only, so scoped
+ * holidays (Kathmandu Valley, women employees, ...) do not silently make
+ * a day non-working for everyone; pass scope to include them. Dates in
+ * years without a data pack have no known holidays.
+ */
+export interface HolidayWorkdayOptions extends WeekendOptions {
+  scope?: string | readonly string[];
+}
+function holidayWorkdayOptions(options?: HolidayWorkdayOptions) {
+  if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options)))
+    throw new InvalidDateError("Options must be an object");
+  const scope = options?.scope === undefined ? "national" : options.scope;
+  // Validate scope shape early via the filter builder.
+  filterPredicate({ scope });
+  return {
+    weekend: options?.weekend,
+    isHoliday: (date: BsDate) => isPublicHoliday(date, { scope }),
+  };
+}
+export function isWorkingDay(date: BsDate, options?: HolidayWorkdayOptions): boolean {
+  return coreIsWorkingDay(date, holidayWorkdayOptions(options));
+}
+export function nextWorkday(date: BsDate, options?: HolidayWorkdayOptions): BsDate {
+  return coreNextWorkday(date, holidayWorkdayOptions(options));
+}
+export function previousWorkday(date: BsDate, options?: HolidayWorkdayOptions): BsDate {
+  return corePreviousWorkday(date, holidayWorkdayOptions(options));
+}
+export function workdaysBetween(
+  start: BsDate,
+  end: BsDate,
+  options?: HolidayWorkdayOptions,
+): number {
+  return coreWorkdaysBetween(start, end, holidayWorkdayOptions(options));
 }
 
 const MAX_ICAL_EVENTS = 366;
