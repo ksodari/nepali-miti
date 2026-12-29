@@ -289,20 +289,91 @@ function weekendSet(options?: WeekendOptions): ReadonlySet<number> {
 export function isWeekend(date: BsDate, options?: WeekendOptions): boolean {
   return weekendSet(options).has(weekday(date));
 }
+export interface WorkdayOptions extends WeekendOptions {
+  /**
+   * Extra non-working-day test, e.g. public holidays from
+   * `nepali-miti/festivals`. Receives a fresh copy; must return a boolean.
+   */
+  isHoliday?: (date: BsDate) => boolean;
+}
+function holidayPredicate(options?: WorkdayOptions): ((date: BsDate) => boolean) | undefined {
+  assertOptions(options);
+  const fn = options?.isHoliday;
+  if (fn !== undefined && typeof fn !== "function")
+    throw new InvalidDateError("isHoliday must be a function");
+  return fn;
+}
+function isWorkingSerial(
+  serial: number,
+  weekend: ReadonlySet<number>,
+  isHoliday?: (date: BsDate) => boolean,
+): boolean {
+  if (weekend.has(serial % 7)) return false;
+  if (isHoliday) {
+    const result: unknown = isHoliday(serialToBs(serial));
+    if (typeof result !== "boolean")
+      throw new InvalidDateError("isHoliday must return a boolean");
+    if (result) return false;
+  }
+  return true;
+}
 export function isWorkday(date: BsDate, options?: WeekendOptions): boolean {
   return !isWeekend(date, options);
 }
-export function addWorkdays(date: BsDate, days: number, options?: WeekendOptions): BsDate {
+/** Working day = not weekend and not a holiday (predicate, if given). */
+export function isWorkingDay(date: BsDate, options?: WorkdayOptions): boolean {
+  const serial = bsToSerial(date);
+  return isWorkingSerial(serial, weekendSet(options), holidayPredicate(options));
+}
+export function addWorkdays(date: BsDate, days: number, options?: WorkdayOptions): BsDate {
   let current = assertBsDate(date);
   assertDelta(days, TOTAL_DAYS, "Days");
   const weekend = weekendSet(options);
+  const isHoliday = holidayPredicate(options);
   const step = days < 0 ? -1 : 1;
   let remaining = Math.abs(days);
   while (remaining > 0) {
     current = addDays(current, step); // throws once the supported range ends
-    if (!weekend.has(weekday(current))) remaining--;
+    if (isWorkingSerial(bsToSerial(current), weekend, isHoliday)) remaining--;
   }
   return current;
+}
+const MAX_WORKDAY_SEARCH = 3660;
+function stepToWorkday(date: BsDate, step: 1 | -1, options?: WorkdayOptions): BsDate {
+  const weekend = weekendSet(options);
+  const isHoliday = holidayPredicate(options);
+  let serial = bsToSerial(date);
+  for (let i = 0; i < MAX_WORKDAY_SEARCH; i++) {
+    serial += step;
+    if (serial < 0 || serial >= TOTAL_DAYS)
+      throw new DateOutOfRangeError(`No working day within BS ${MIN_BS_YEAR}-${MAX_BS_YEAR}`);
+    if (isWorkingSerial(serial, weekend, isHoliday)) return serialToBs(serial);
+  }
+  throw new InvalidDateError("No working day found within the search limit");
+}
+/** First working day strictly after the date. */
+export function nextWorkday(date: BsDate, options?: WorkdayOptions): BsDate {
+  return stepToWorkday(date, 1, options);
+}
+/** First working day strictly before the date. */
+export function previousWorkday(date: BsDate, options?: WorkdayOptions): BsDate {
+  return stepToWorkday(date, -1, options);
+}
+/**
+ * Signed working days after `start` up to and including `end`
+ * (negative when end is before start).
+ */
+export function workdaysBetween(start: BsDate, end: BsDate, options?: WorkdayOptions): number {
+  const s = bsToSerial(start);
+  const e = bsToSerial(end);
+  const weekend = weekendSet(options);
+  const isHoliday = holidayPredicate(options);
+  const step = e >= s ? 1 : -1;
+  let count = 0;
+  for (let serial = s + step; step > 0 ? serial <= e : serial >= e; serial += step) {
+    if (isWorkingSerial(serial, weekend, isHoliday)) count += step;
+  }
+  return count;
 }
 
 /* Calendar grid */
@@ -420,4 +491,238 @@ export function todayBs(timeZone = "Asia/Kathmandu", now: Date = new Date()): Bs
     return /^[0-9]{1,6}$/.test(value) ? Number(value) : NaN;
   };
   return adToBs({ year: get("year"), month: get("month"), day: get("day") });
+}
+
+/* Intervals and comparison helpers */
+export function isSameDay(a: BsDate, b: BsDate): boolean {
+  return isEqual(a, b);
+}
+export function isSameMonth(a: BsDate, b: BsDate): boolean {
+  const x = assertBsDate(a);
+  const y = assertBsDate(b);
+  return x.year === y.year && x.month === y.month;
+}
+export function isSameYear(a: BsDate, b: BsDate): boolean {
+  return assertBsDate(a).year === assertBsDate(b).year;
+}
+/** Inclusive on both ends. Throws if start is after end. */
+export function isWithinIntervalBs(date: BsDate, start: BsDate, end: BsDate): boolean {
+  const s = bsToSerial(start);
+  const e = bsToSerial(end);
+  if (s > e) throw new InvalidDateError("Interval start is after its end");
+  const d = bsToSerial(date);
+  return d >= s && d <= e;
+}
+export const MAX_INTERVAL_DAYS = 3660;
+/** Every day from start to end inclusive. Capped to prevent huge arrays. */
+export function eachDayOfIntervalBs(start: BsDate, end: BsDate): BsDate[] {
+  const s = bsToSerial(start);
+  const e = bsToSerial(end);
+  if (s > e) throw new InvalidDateError("Interval start is after its end");
+  if (e - s + 1 > MAX_INTERVAL_DAYS)
+    throw new InvalidDateError(`Interval exceeds ${MAX_INTERVAL_DAYS} days`);
+  const out: BsDate[] = [];
+  for (let serial = s; serial <= e; serial++) out.push(serialToBs(serial));
+  return out;
+}
+function assertDateArray(dates: readonly BsDate[]): BsDate[] {
+  if (!Array.isArray(dates) || dates.length === 0 || dates.length > 10000)
+    throw new InvalidDateError("Dates must be a non-empty array of at most 10000 entries");
+  return dates.map((d) => assertBsDate(d));
+}
+export function minBs(dates: readonly BsDate[]): BsDate {
+  const list = assertDateArray(dates);
+  return list.reduce((best, d) => (bsToSerial(d) < bsToSerial(best) ? d : best));
+}
+export function maxBs(dates: readonly BsDate[]): BsDate {
+  const list = assertDateArray(dates);
+  return list.reduce((best, d) => (bsToSerial(d) > bsToSerial(best) ? d : best));
+}
+export function clampBs(date: BsDate, start: BsDate, end: BsDate): BsDate {
+  const s = bsToSerial(start);
+  const e = bsToSerial(end);
+  if (s > e) throw new InvalidDateError("Interval start is after its end");
+  const d = bsToSerial(date);
+  return serialToBs(Math.min(e, Math.max(s, d)));
+}
+
+/* Month-end and fiscal ranges */
+export function monthEndBs(date: BsDate): BsDate {
+  return endOfMonth(date);
+}
+/** First month-end strictly after the given date. */
+export function nextMonthEnd(date: BsDate): BsDate {
+  const d = assertBsDate(date);
+  const end = endOfMonth(d);
+  return isAfter(end, d) ? end : endOfMonth(addMonths(d, 1));
+}
+function fiscalStartMonth(options?: FiscalOptions): number {
+  assertOptions(options);
+  const startMonth = options?.startMonth === undefined ? 4 : options.startMonth;
+  if (!Number.isSafeInteger(startMonth) || startMonth < 1 || startMonth > 12)
+    throw new InvalidDateError("startMonth must be an integer 1-12");
+  return startMonth;
+}
+/** 1-12, position of the date's month inside its fiscal year. */
+export function fiscalMonthIndex(date: BsDate, options?: FiscalOptions): number {
+  return fiscalYear(date, options).monthInFiscalYear;
+}
+export interface DateRange {
+  start: BsDate;
+  end: BsDate;
+}
+export interface FiscalRange extends DateRange {
+  startYear: number;
+  label: string;
+}
+/** Whole fiscal year containing the date (Shrawan-Ashadh by default). */
+export function fiscalYearRange(date: BsDate, options?: FiscalOptions): FiscalRange {
+  const fy = fiscalYear(date, options);
+  const startMonth = fiscalStartMonth(options);
+  const start = assertBsDate({ year: fy.startYear, month: startMonth, day: 1 });
+  const end = endOfMonth(addMonths(start, 11));
+  return { start, end, startYear: fy.startYear, label: fy.label };
+}
+export interface FiscalQuarterRange extends FiscalRange {
+  quarter: 1 | 2 | 3 | 4;
+}
+/** Fiscal quarter (3 BS months) containing the date. */
+export function fiscalQuarterRange(date: BsDate, options?: FiscalOptions): FiscalQuarterRange {
+  const fy = fiscalYear(date, options);
+  const range = fiscalYearRange(date, options);
+  const start = addMonths(range.start, (fy.quarter - 1) * 3);
+  return { ...range, start, end: endOfMonth(addMonths(start, 2)), quarter: fy.quarter };
+}
+/** "2083/84" from a date, or from the fiscal start year as a number. */
+export function fiscalYearLabel(dateOrStartYear: BsDate | number, options?: FiscalOptions): string {
+  if (typeof dateOrStartYear === "number") {
+    assertYearInRange(dateOrStartYear);
+    fiscalStartMonth(options);
+    return `${dateOrStartYear}/${String((dateOrStartYear + 1) % 100).padStart(2, "0")}`;
+  }
+  return fiscalYear(dateOrStartYear, options).label;
+}
+
+/* Age eligibility and service period */
+function assertAgeYears(years: number): void {
+  if (!Number.isSafeInteger(years) || years < 0 || years > MAX_BS_YEAR - MIN_BS_YEAR)
+    throw new InvalidDateError("Years must be a non-negative integer within the supported range");
+}
+/** Date the person turns `years` old (day clamped like addYears). */
+export function dateAtAge(birth: BsDate, years: number): BsDate {
+  assertAgeYears(years);
+  return addYears(birth, years);
+}
+/** True if `years` completed on/before `on` (citizenship, Lok Sewa, ...). */
+export function hasReachedAge(birth: BsDate, years: number, on: BsDate = todayBs()): boolean {
+  const b = assertBsDate(birth);
+  const o = assertBsDate(on);
+  assertAgeYears(years);
+  if (isAfter(b, o)) return false;
+  return !isAfter(addYears(b, years), o);
+}
+/** Elapsed period as years/months/days, e.g. job service or probation. */
+export function servicePeriod(start: BsDate, end: BsDate): Age {
+  return ageOn(start, end);
+}
+
+/* Recurrence */
+export interface RecurrenceOptions {
+  /** Include `from` itself when it matches. Default true. */
+  inclusive?: boolean;
+}
+function recurrenceInclusive(options?: RecurrenceOptions): boolean {
+  assertOptions(options);
+  const v = options?.inclusive;
+  if (v !== undefined && typeof v !== "boolean")
+    throw new InvalidDateError("inclusive must be a boolean");
+  return v === undefined ? true : v;
+}
+/** Next yearly occurrence of a BS month/day (birthday, anniversary). */
+export function nextAnnualBs(date: BsDate, from: BsDate, options?: RecurrenceOptions): BsDate {
+  const d = assertBsDate(date);
+  const f = assertBsDate(from);
+  const inclusive = recurrenceInclusive(options);
+  for (const year of [f.year, f.year + 1]) {
+    if (year > MAX_BS_YEAR) break;
+    const candidate: BsDate = {
+      year,
+      month: d.month,
+      day: Math.min(d.day, daysInMonth(year, d.month)),
+    };
+    if (isAfter(candidate, f) || (inclusive && isEqual(candidate, f))) return candidate;
+  }
+  throw new DateOutOfRangeError(`No annual occurrence within BS ${MIN_BS_YEAR}-${MAX_BS_YEAR}`);
+}
+/** Next date with the given BS day-of-month (salary, EMI, rent), clamped. */
+export function monthlyOnDay(day: number, from: BsDate, options?: RecurrenceOptions): BsDate {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 32)
+    throw new InvalidDateError("Day must be an integer 1-32");
+  const f = assertBsDate(from);
+  const inclusive = recurrenceInclusive(options);
+  for (let offset = 0; offset <= 1; offset++) {
+    const base = addMonths({ year: f.year, month: f.month, day: 1 }, offset);
+    const candidate: BsDate = {
+      year: base.year,
+      month: base.month,
+      day: Math.min(day, daysInMonth(base.year, base.month)),
+    };
+    if (isAfter(candidate, f) || (inclusive && isEqual(candidate, f))) return candidate;
+  }
+  throw new DateOutOfRangeError(`No monthly occurrence within BS ${MIN_BS_YEAR}-${MAX_BS_YEAR}`);
+}
+
+/* Week and year-position helpers */
+export interface WeekOptions {
+  /** First weekday of the week, 0 = Sunday (default) ... 6 = Saturday. */
+  weekStart?: number;
+}
+function weekStartOf(options?: WeekOptions): number {
+  assertOptions(options);
+  const weekStart = options?.weekStart === undefined ? 0 : options.weekStart;
+  if (!Number.isSafeInteger(weekStart) || weekStart < 0 || weekStart > 6)
+    throw new InvalidDateError("weekStart must be an integer 0-6");
+  return weekStart;
+}
+export function startOfWeek(date: BsDate, options?: WeekOptions): BsDate {
+  const serial = bsToSerial(date);
+  const lead = (((serial % 7) - weekStartOf(options)) % 7 + 7) % 7;
+  return serialToBs(serial - lead);
+}
+export function endOfWeek(date: BsDate, options?: WeekOptions): BsDate {
+  return addDays(startOfWeek(date, options), 6);
+}
+/** 1-6, which week row of the month the date falls in. */
+export function weekOfMonth(date: BsDate, options?: WeekOptions): number {
+  const d = assertBsDate(date);
+  const firstWeekday = weekday({ year: d.year, month: d.month, day: 1 });
+  const lead = (((firstWeekday - weekStartOf(options)) % 7) + 7) % 7;
+  return Math.floor((lead + d.day - 1) / 7) + 1;
+}
+/** e.g. nthWeekdayOfMonth(2083, 9, 6, 2) = second Saturday; n = -1 = last. */
+export function nthWeekdayOfMonth(year: number, month: number, wd: number, n: number): BsDate {
+  const dim = daysInMonth(year, month);
+  if (!Number.isSafeInteger(wd) || wd < 0 || wd > 6)
+    throw new InvalidDateError("Weekday must be an integer 0-6");
+  if (!Number.isSafeInteger(n) || n === 0 || n < -1 || n > 5)
+    throw new InvalidDateError("n must be 1-5, or -1 for the last");
+  const firstWeekday = weekday({ year, month, day: 1 });
+  const first = 1 + (((wd - firstWeekday) % 7) + 7) % 7;
+  const day = n === -1 ? first + 7 * Math.floor((dim - first) / 7) : first + 7 * (n - 1);
+  if (day > dim) throw new InvalidDateError("That weekday does not occur that many times in the month");
+  return { year, month, day };
+}
+export function dayOfYearBs(date: BsDate): number {
+  const d = assertBsDate(date);
+  return bsToSerial(d) - bsToSerial({ year: d.year, month: 1, day: 1 }) + 1;
+}
+/** Days after the date until month end (0 on the last day). */
+export function daysRemainingInMonth(date: BsDate): number {
+  const d = assertBsDate(date);
+  return daysInMonth(d.year, d.month) - d.day;
+}
+/** Days after the date until year end (0 on the last day). */
+export function daysRemainingInYear(date: BsDate): number {
+  const d = assertBsDate(date);
+  return daysInYear(d.year) - dayOfYearBs(d);
 }
