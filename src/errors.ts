@@ -1,7 +1,10 @@
 export class NepaliMitiError extends Error {
   constructor(message: string) {
-    super(message);
+    // Cap message length; callers must never embed untrusted input in it.
+    super(typeof message === "string" ? message.slice(0, 500) : "nepali-miti error");
     this.name = new.target.name;
+    // Keep instanceof reliable even if consumers transpile to ES5.
+    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 /** A date whose fields are not a real calendar date. */
