@@ -95,3 +95,119 @@ test("fiscal year, age, countdown, today", () => {
   assert.deepEqual(m.todayBs("Asia/Kathmandu", now), { year: 2083, month: 9, day: 15 });
   assert.deepEqual(m.todayBs("America/New_York", now), { year: 2083, month: 9, day: 14 });
 });
+
+test("security: hostile numeric input rejected, no overflow or hangs", () => {
+  const d = { year: 2083, month: 9, day: 15 };
+  for (const bad of [NaN, Infinity, -Infinity, 1.5, "15", null, undefined, 10n, {}, []]) {
+    assert.throws(() => m.bsToAd({ year: bad, month: 9, day: 15 }), m.NepaliMitiError);
+    assert.throws(() => m.addDays(d, bad), m.NepaliMitiError);
+    assert.throws(() => m.serialToBs(bad), m.NepaliMitiError);
+  }
+  assert.throws(() => m.addDays(d, Number.MAX_SAFE_INTEGER), m.DateOutOfRangeError);
+  assert.throws(() => m.addMonths(d, 1e15), m.DateOutOfRangeError);
+  assert.throws(() => m.addYears(d, 1e15), m.DateOutOfRangeError);
+  assert.throws(() => m.addWorkdays(d, 1e15), m.DateOutOfRangeError);
+  assert.throws(() => m.serialToAd(1e15), m.DateOutOfRangeError);
+  assert.throws(() => m.adToBs({ year: 1e15, month: 1, day: 1 }), m.InvalidDateError);
+  assert.equal(m.isValidAdDate({ year: 10000, month: 1, day: 1 }), false);
+});
+
+test("security: getter TOCTOU and caller mutation cannot corrupt results", () => {
+  let calls = 0;
+  const evil = {
+    get year() { return ++calls === 1 ? 2083 : 99999; },
+    month: 9,
+    day: 15,
+  };
+  assert.deepEqual(m.bsToAd(evil), { year: 2026, month: 12, day: 30 });
+  const input = { year: 2083, month: 9, day: 15 };
+  const copy = m.assertBsDate(input);
+  input.year = 1970;
+  assert.equal(copy.year, 2083);
+  assert.notEqual(copy, input);
+  assert.throws(() => m.bsToAd([2083, 9, 15]), m.InvalidDateError);
+  assert.throws(() => m.isEqual(d0(), null), m.InvalidDateError);
+  function d0() { return { year: 2083, month: 9, day: 15 }; }
+});
+
+test("security: prototype-pollution style options rejected", () => {
+  const d = { year: 2083, month: 9, day: 15 };
+  for (const lang of ["__proto__", "constructor", "prototype", "EN", 42, null]) {
+    assert.throws(() => m.formatBs(d, "YYYY", { language: lang }), m.InvalidFormatError);
+  }
+  for (const preset of ["__proto__", "constructor", "toString", "nope", 42]) {
+    assert.throws(() => m.formatPreset(d, preset), m.InvalidFormatError);
+  }
+  assert.throws(() => m.formatBs(d, "YYYY", { digits: "__proto__" }), m.InvalidFormatError);
+  assert.throws(() => m.formatBs(d, "YYYY", "en"), m.InvalidFormatError);
+  const polluted = JSON.parse('{"__proto__":{"polluted":true},"language":"en"}');
+  assert.equal(m.formatBs(d, "YYYY", polluted), "2083");
+  assert.equal({}.polluted, undefined);
+});
+
+test("security: exported tables frozen", () => {
+  assert.ok(Object.isFrozen(m.MONTH_NAMES));
+  assert.ok(Object.isFrozen(m.MONTH_NAMES.en));
+  assert.ok(Object.isFrozen(m.WEEKDAY_NAMES.ne));
+  assert.ok(Object.isFrozen(m.FORMAT_PRESETS));
+  assert.throws(() => { m.MONTH_NAMES.en[0] = "Hacked"; }, TypeError);
+  assert.equal(m.formatBs({ year: 2083, month: 1, day: 1 }, "MMMM"), "Baisakh");
+});
+
+test("security: weekend option cannot hang or smuggle types", () => {
+  const d = { year: 2083, month: 9, day: 15 };
+  assert.throws(() => m.isWeekend(d, { weekend: "6" }), m.InvalidDateError);
+  assert.throws(() => m.isWeekend(d, { weekend: new Array(100000).fill(6) }), m.InvalidDateError);
+  assert.throws(() => m.isWeekend(d, { weekend: [0, 1, 2, 3, 4, 5, 6] }), m.InvalidDateError);
+  assert.throws(() => m.isWeekend(d, { weekend: [6.5] }), m.InvalidDateError);
+  assert.equal(m.isWeekend(d, { weekend: [6, 6, 6] }), false); // duplicates deduped
+  const infinite = { [Symbol.iterator]: function* () { while (true) yield 6; } };
+  assert.throws(() => m.isWeekend(d, { weekend: infinite }), m.InvalidDateError);
+});
+
+test("security: parse has no regex surface and rejects confusion attacks", () => {
+  // Regex metacharacters in pattern literals are literal text.
+  assert.deepEqual(m.parseBs("2083.09.15", "YYYY.MM.DD"), { year: 2083, month: 9, day: 15 });
+  assert.throws(() => m.parseBs("2083x09x15", "YYYY.MM.DD"), m.ParseError);
+  assert.throws(() => m.parseBs("(a+)+$".repeat(30), "YYYY-MM-DD"), m.ParseError);
+  // Other Unicode digit blocks are not silently accepted.
+  assert.throws(() => m.parseBs("٢٠٨٣-٠٩-١٥"), m.ParseError); // Arabic-Indic
+  assert.throws(() => m.parseBs("２０８３-０９-１５"), m.ParseError); // fullwidth
+  // Kelvin-sign fold confusion in month names.
+  assert.throws(() => m.parseBs("15 Kartik 2083", "DD MMMM YYYY"), m.ParseError);
+  // Control characters / NUL.
+  assert.throws(() => m.parseBs("2083-09-15\u0000"), m.ParseError);
+  assert.throws(() => m.formatBs({ year: 2083, month: 9, day: 15 }, "YYYY\u0000"), m.InvalidFormatError);
+  // Duplicate fields and token floods.
+  assert.throws(() => m.parseBs("2083 2083 09 15", "YYYY YYYY MM DD"), m.InvalidFormatError);
+  assert.throws(() => m.parseBs("x".repeat(201)), m.ParseError);
+  assert.throws(() => m.formatBs({ year: 2083, month: 9, day: 15 }, "YYYY-".repeat(50)), m.InvalidFormatError);
+  // Error messages never echo untrusted input.
+  try {
+    m.parseBs("SECRET\nINJECTED");
+    assert.fail("should throw");
+  } catch (e) {
+    assert.ok(!e.message.includes("SECRET"));
+    assert.ok(e instanceof m.ParseError);
+  }
+});
+
+test("security: timezone and digit utilities validate input", () => {
+  assert.throws(() => m.todayBs("Not/AZone"), m.InvalidDateError);
+  assert.throws(() => m.todayBs("Asia/Kathmandu\nINJECT"), m.InvalidDateError);
+  assert.throws(() => m.todayBs(42), m.InvalidDateError);
+  assert.throws(() => m.todayBs("x".repeat(500)), m.InvalidDateError);
+  assert.throws(() => m.todayBs("Asia/Kathmandu", new Date(NaN)), m.InvalidDateError);
+  assert.throws(() => m.todayBs("Asia/Kathmandu", "2026-12-30"), m.InvalidDateError);
+  assert.throws(() => m.toNepaliDigits(42), m.InvalidFormatError);
+  assert.throws(() => m.fromNepaliDigits("x".repeat(100001)), m.InvalidFormatError);
+});
+
+test("security: circular / hostile objects give typed errors, not crashes", () => {
+  const circular = { year: 2026, month: 1 };
+  circular.day = circular;
+  assert.throws(() => m.adToBs(circular), m.InvalidDateError);
+  const hostile = { year: { toString() { throw new Error("boom"); } }, month: 9, day: 15 };
+  assert.throws(() => m.bsToAd(hostile), m.InvalidDateError);
+  assert.equal(m.isValidBsDate(hostile), false);
+});
