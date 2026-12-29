@@ -7,7 +7,8 @@ Standard flow for every release — do not skip steps.
 3. Run `npm test` — build + full test suite must pass.
 4. Commit to `main` (branch + PR once external contributors join).
 5. Tag: `vX.Y.Z` on that commit.
-6. Create a GitHub Release from the tag with notes from the changelog.
+6. Create a GitHub Release from the tag. Notes format: `## What's Changed`
+   bullet list, then `**Full Changelog**: <compare link>` at the end.
    Publishing the release triggers `.github/workflows/npm-publish.yml`,
    which tests again and publishes to npm via trusted publishing
    (OIDC, provenance) — no tokens.
