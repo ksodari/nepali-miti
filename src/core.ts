@@ -24,6 +24,26 @@ export interface AdDate {
 
 export { MAX_BS_YEAR, MIN_BS_YEAR, PROVISIONAL_FROM_YEAR };
 
+/*
+ * Security notes:
+ * - Every public entry point validates types with Number.isSafeInteger, so
+ *   NaN, Infinity, floats, strings, BigInt and huge magnitudes are rejected
+ *   before any arithmetic (no overflow, no unbounded loops).
+ * - Date objects are read exactly once and copied, so malicious getters
+ *   cannot change values between validation and use (TOCTOU), and caller
+ *   objects are never mutated or retained.
+ * - Error messages never echo untrusted input (no log injection, no
+ *   throwing toString/JSON.stringify on attacker objects).
+ */
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function assertOptions(options: unknown): void {
+  if (options !== undefined && !isRecord(options))
+    throw new InvalidDateError("Options must be an object");
+}
+
 /** "official" for approved years, "provisional" for future unapproved ones. */
 export function yearStatus(year: number): "official" | "provisional" {
   assertYearInRange(year);
@@ -34,15 +54,18 @@ export function isProvisionalYear(year: number): boolean {
 }
 
 function assertYearInRange(year: number): void {
-  if (!Number.isInteger(year)) throw new InvalidDateError(`Year must be an integer, got ${year}`);
+  if (!Number.isSafeInteger(year)) throw new InvalidDateError("Year must be an integer");
   if (year < MIN_BS_YEAR || year > MAX_BS_YEAR)
-    throw new DateOutOfRangeError(`BS year ${year} outside supported ${MIN_BS_YEAR}-${MAX_BS_YEAR}`);
+    throw new DateOutOfRangeError(`BS year outside supported ${MIN_BS_YEAR}-${MAX_BS_YEAR}`);
+}
+function assertMonth(month: number): void {
+  if (!Number.isSafeInteger(month) || month < 1 || month > 12)
+    throw new InvalidDateError("Month must be an integer 1-12");
 }
 
 export function daysInMonth(year: number, month: number): number {
   assertYearInRange(year);
-  if (!Number.isInteger(month) || month < 1 || month > 12)
-    throw new InvalidDateError(`Month must be 1-12, got ${month}`);
+  assertMonth(month);
   return monthLength(year - MIN_BS_YEAR, month - 1);
 }
 export function daysInYear(year: number): number {
@@ -58,16 +81,18 @@ export function isValidBsDate(date: BsDate): boolean {
     return false;
   }
 }
+/** Validate and return a fresh copy; the caller's object is never retained. */
 export function assertBsDate(date: BsDate): BsDate {
-  if (!date || typeof date !== "object") throw new InvalidDateError("Date must be an object");
-  const { year, month, day } = date;
+  if (!isRecord(date)) throw new InvalidDateError("Date must be an object");
+  const year = date.year as number;
+  const month = date.month as number;
+  const day = date.day as number;
   assertYearInRange(year);
-  if (!Number.isInteger(month) || month < 1 || month > 12)
-    throw new InvalidDateError(`Month must be 1-12, got ${month}`);
+  assertMonth(month);
   const dim = monthLength(year - MIN_BS_YEAR, month - 1);
-  if (!Number.isInteger(day) || day < 1 || day > dim)
-    throw new InvalidDateError(`Day must be 1-${dim} for BS ${year}-${month}, got ${day}`);
-  return date;
+  if (!Number.isSafeInteger(day) || day < 1 || day > dim)
+    throw new InvalidDateError(`Day must be an integer 1-${dim} for that BS month`);
+  return { year, month, day };
 }
 
 /**
@@ -76,16 +101,19 @@ export function assertBsDate(date: BsDate): BsDate {
  * calendar modules can plug in without touching this core.
  */
 export function bsToSerial(date: BsDate): number {
-  assertBsDate(date);
-  let serial = yearStartSerial(date.year - MIN_BS_YEAR);
-  for (let m = 1; m < date.month; m++) serial += monthLength(date.year - MIN_BS_YEAR, m - 1);
-  return serial + date.day - 1;
+  const d = assertBsDate(date);
+  let serial = yearStartSerial(d.year - MIN_BS_YEAR);
+  for (let m = 1; m < d.month; m++) serial += monthLength(d.year - MIN_BS_YEAR, m - 1);
+  return serial + d.day - 1;
 }
 
-export function serialToBs(serial: number): BsDate {
-  if (!Number.isInteger(serial)) throw new InvalidDateError(`Serial must be an integer, got ${serial}`);
+function assertSerial(serial: number): void {
+  if (!Number.isSafeInteger(serial)) throw new InvalidDateError("Serial must be an integer");
   if (serial < 0 || serial >= TOTAL_DAYS)
-    throw new DateOutOfRangeError(`Serial ${serial} outside BS ${MIN_BS_YEAR}-${MAX_BS_YEAR}`);
+    throw new DateOutOfRangeError(`Serial outside BS ${MIN_BS_YEAR}-${MAX_BS_YEAR}`);
+}
+export function serialToBs(serial: number): BsDate {
+  assertSerial(serial);
   let lo = 0;
   let hi = MAX_BS_YEAR - MIN_BS_YEAR;
   while (lo < hi) {
@@ -128,28 +156,42 @@ function civilFromDays(z: number): AdDate {
   return { year: yoe + era * 400 + (month <= 2 ? 1 : 0), month, day };
 }
 
-const AD_MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-export function isValidAdDate(date: AdDate): boolean {
-  if (!date || typeof date !== "object") return false;
-  const { year, month, day } = date;
-  if (![year, month, day].every(Number.isInteger)) return false;
-  if (month < 1 || month > 12) return false;
+const AD_MONTH_DAYS: readonly number[] = Object.freeze([
+  31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+]);
+/** Validate and return a fresh copy, or null. AD years are bounded 1-9999. */
+function copyAdDate(date: AdDate): AdDate | null {
+  if (!isRecord(date)) return null;
+  const year = date.year as number;
+  const month = date.month as number;
+  const day = date.day as number;
+  if (!Number.isSafeInteger(year) || year < 1 || year > 9999) return null;
+  if (!Number.isSafeInteger(month) || month < 1 || month > 12) return null;
+  if (!Number.isSafeInteger(day)) return null;
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const dim = AD_MONTH_DAYS[month - 1] + (month === 2 && leap ? 1 : 0);
-  return day >= 1 && day <= dim;
+  if (day < 1 || day > dim) return null;
+  return { year, month, day };
+}
+export function isValidAdDate(date: AdDate): boolean {
+  try {
+    return copyAdDate(date) !== null;
+  } catch {
+    return false;
+  }
 }
 export function assertAdDate(date: AdDate): AdDate {
-  if (!isValidAdDate(date))
-    throw new InvalidDateError(`Not a real AD date: ${JSON.stringify(date)}`);
-  return date;
+  const copy = copyAdDate(date);
+  if (copy === null) throw new InvalidDateError("Not a real AD date");
+  return copy;
 }
 
 export function adToSerial(date: AdDate): number {
-  assertAdDate(date);
-  return daysFromCivil(date.year, date.month, date.day) - ANCHOR_CIVIL_DAYS;
+  const d = assertAdDate(date);
+  return daysFromCivil(d.year, d.month, d.day) - ANCHOR_CIVIL_DAYS;
 }
 export function serialToAd(serial: number): AdDate {
-  if (!Number.isInteger(serial)) throw new InvalidDateError(`Serial must be an integer, got ${serial}`);
+  assertSerial(serial);
   return civilFromDays(serial + ANCHOR_CIVIL_DAYS);
 }
 export function adToBs(date: AdDate): BsDate {
@@ -161,25 +203,31 @@ export function bsToAd(date: BsDate): AdDate {
 
 /** Weekday, 0 = Sunday ... 6 = Saturday. */
 export function weekday(date: BsDate): number {
-  return ((bsToSerial(date) % 7) + 7) % 7; // serial 0 was a Sunday
+  return bsToSerial(date) % 7; // serial 0 was a Sunday, serial is never negative
 }
 
-/* Arithmetic */
+/* Arithmetic. Magnitudes are capped at the supported range up front so no
+   input can cause overflow or a long loop. */
+function assertDelta(value: number, max: number, name: string): void {
+  if (!Number.isSafeInteger(value)) throw new InvalidDateError(`${name} must be an integer`);
+  if (value > max || value < -max)
+    throw new DateOutOfRangeError(`${name} outside supported range`);
+}
 export function addDays(date: BsDate, days: number): BsDate {
-  if (!Number.isInteger(days)) throw new InvalidDateError(`Days must be an integer, got ${days}`);
+  assertDelta(days, TOTAL_DAYS, "Days");
   return serialToBs(bsToSerial(date) + days);
 }
 export function addMonths(date: BsDate, months: number): BsDate {
-  assertBsDate(date);
-  if (!Number.isInteger(months)) throw new InvalidDateError(`Months must be an integer, got ${months}`);
-  const total = date.year * 12 + (date.month - 1) + months;
+  const d = assertBsDate(date);
+  assertDelta(months, (MAX_BS_YEAR - MIN_BS_YEAR + 1) * 12, "Months");
+  const total = d.year * 12 + (d.month - 1) + months;
   const year = Math.floor(total / 12);
   const month = total - year * 12 + 1;
   assertYearInRange(year);
-  return { year, month, day: Math.min(date.day, daysInMonth(year, month)) };
+  return { year, month, day: Math.min(d.day, daysInMonth(year, month)) };
 }
 export function addYears(date: BsDate, years: number): BsDate {
-  if (!Number.isInteger(years)) throw new InvalidDateError(`Years must be an integer, got ${years}`);
+  assertDelta(years, MAX_BS_YEAR - MIN_BS_YEAR + 1, "Years");
   return addMonths(date, years * 12);
 }
 /** Signed days from a to b (positive when b is later). */
@@ -196,23 +244,25 @@ export function isAfter(a: BsDate, b: BsDate): boolean {
   return compareBs(a, b) > 0;
 }
 export function isEqual(a: BsDate, b: BsDate): boolean {
-  return a.year === b.year && a.month === b.month && a.day === b.day;
+  const x = assertBsDate(a);
+  const y = assertBsDate(b);
+  return x.year === y.year && x.month === y.month && x.day === y.day;
 }
 export function startOfMonth(date: BsDate): BsDate {
-  assertBsDate(date);
-  return { year: date.year, month: date.month, day: 1 };
+  const d = assertBsDate(date);
+  return { year: d.year, month: d.month, day: 1 };
 }
 export function endOfMonth(date: BsDate): BsDate {
-  assertBsDate(date);
-  return { year: date.year, month: date.month, day: daysInMonth(date.year, date.month) };
+  const d = assertBsDate(date);
+  return { year: d.year, month: d.month, day: daysInMonth(d.year, d.month) };
 }
 export function startOfYear(date: BsDate): BsDate {
-  assertBsDate(date);
-  return { year: date.year, month: 1, day: 1 };
+  const d = assertBsDate(date);
+  return { year: d.year, month: 1, day: 1 };
 }
 export function endOfYear(date: BsDate): BsDate {
-  assertBsDate(date);
-  return { year: date.year, month: 12, day: daysInMonth(date.year, 12) };
+  const d = assertBsDate(date);
+  return { year: d.year, month: 12, day: daysInMonth(d.year, 12) };
 }
 
 /* Weekends / workdays (Nepal default: Saturday weekend) */
@@ -221,12 +271,20 @@ export interface WeekendOptions {
   weekend?: readonly number[];
 }
 function weekendSet(options?: WeekendOptions): ReadonlySet<number> {
-  const w = options?.weekend ?? [6];
-  for (const d of w)
-    if (!Number.isInteger(d) || d < 0 || d > 6)
-      throw new InvalidDateError(`Weekend day must be 0-6, got ${d}`);
-  if (w.length >= 7) throw new InvalidDateError("Weekend cannot cover every day");
-  return new Set(w);
+  assertOptions(options);
+  const w = options?.weekend;
+  if (w === undefined) return new Set([6]);
+  // Must be a real, short array: rejects strings and custom/infinite iterables.
+  if (!Array.isArray(w) || w.length > 32)
+    throw new InvalidDateError("Weekend must be an array of weekday numbers 0-6");
+  const set = new Set<number>();
+  for (const d of w) {
+    if (!Number.isSafeInteger(d) || d < 0 || d > 6)
+      throw new InvalidDateError("Weekend day must be an integer 0-6");
+    set.add(d);
+  }
+  if (set.size >= 7) throw new InvalidDateError("Weekend cannot cover every day");
+  return set;
 }
 export function isWeekend(date: BsDate, options?: WeekendOptions): boolean {
   return weekendSet(options).has(weekday(date));
@@ -235,14 +293,13 @@ export function isWorkday(date: BsDate, options?: WeekendOptions): boolean {
   return !isWeekend(date, options);
 }
 export function addWorkdays(date: BsDate, days: number, options?: WeekendOptions): BsDate {
-  assertBsDate(date);
-  if (!Number.isInteger(days)) throw new InvalidDateError(`Days must be an integer, got ${days}`);
+  let current = assertBsDate(date);
+  assertDelta(days, TOTAL_DAYS, "Days");
   const weekend = weekendSet(options);
   const step = days < 0 ? -1 : 1;
   let remaining = Math.abs(days);
-  let current = date;
   while (remaining > 0) {
-    current = addDays(current, step);
+    current = addDays(current, step); // throws once the supported range ends
     if (!weekend.has(weekday(current))) remaining--;
   }
   return current;
@@ -261,19 +318,25 @@ export interface GridOptions extends WeekendOptions {
 }
 export function calendarGrid(year: number, month: number, options?: GridOptions): GridCell[][] {
   const dim = daysInMonth(year, month);
-  const weekStart = options?.weekStart ?? 0;
-  if (!Number.isInteger(weekStart) || weekStart < 0 || weekStart > 6)
-    throw new InvalidDateError(`weekStart must be 0-6, got ${weekStart}`);
+  assertOptions(options);
+  const weekStart = options?.weekStart === undefined ? 0 : options.weekStart;
+  if (!Number.isSafeInteger(weekStart) || weekStart < 0 || weekStart > 6)
+    throw new InvalidDateError("weekStart must be an integer 0-6");
   const weekend = weekendSet(options);
   const firstSerial = bsToSerial({ year, month, day: 1 });
-  const lead = (((firstSerial % 7) + 7) % 7 - weekStart + 7) % 7;
+  const lead = (((firstSerial % 7) - weekStart) % 7 + 7) % 7;
   const cells: GridCell[] = [];
   const total = Math.ceil((lead + dim) / 7) * 7;
   for (let i = 0; i < total; i++) {
     const serial = firstSerial - lead + i;
     const date = serialToBs(serial);
-    const wd = ((serial % 7) + 7) % 7;
-    cells.push({ date, inMonth: date.year === year && date.month === month, weekday: wd, isWeekend: weekend.has(wd) });
+    const wd = serial % 7;
+    cells.push({
+      date,
+      inMonth: date.year === year && date.month === month,
+      weekday: wd,
+      isWeekend: weekend.has(wd),
+    });
   }
   const weeks: GridCell[][] = [];
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
@@ -295,12 +358,13 @@ export interface FiscalYear {
   monthInFiscalYear: number;
 }
 export function fiscalYear(date: BsDate, options?: FiscalOptions): FiscalYear {
-  assertBsDate(date);
-  const startMonth = options?.startMonth ?? 4;
-  if (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12)
-    throw new InvalidDateError(`startMonth must be 1-12, got ${startMonth}`);
-  const startYear = date.month >= startMonth ? date.year : date.year - 1;
-  const monthInFiscalYear = ((date.month - startMonth + 12) % 12) + 1;
+  const d = assertBsDate(date);
+  assertOptions(options);
+  const startMonth = options?.startMonth === undefined ? 4 : options.startMonth;
+  if (!Number.isSafeInteger(startMonth) || startMonth < 1 || startMonth > 12)
+    throw new InvalidDateError("startMonth must be an integer 1-12");
+  const startYear = d.month >= startMonth ? d.year : d.year - 1;
+  const monthInFiscalYear = ((d.month - startMonth + 12) % 12) + 1;
   return {
     startYear,
     label: `${startYear}/${String((startYear + 1) % 100).padStart(2, "0")}`,
@@ -316,16 +380,16 @@ export interface Age {
   days: number;
 }
 export function ageOn(birth: BsDate, on: BsDate): Age {
-  assertBsDate(birth);
-  assertBsDate(on);
-  if (isAfter(birth, on)) throw new InvalidDateError("Birth date is after the given date");
-  let years = on.year - birth.year;
-  let cursor = addYears(birth, years);
-  if (isAfter(cursor, on)) cursor = addYears(birth, --years);
+  const b = assertBsDate(birth);
+  const o = assertBsDate(on);
+  if (isAfter(b, o)) throw new InvalidDateError("Birth date is after the given date");
+  let years = o.year - b.year;
+  let cursor = addYears(b, years);
+  if (isAfter(cursor, o)) cursor = addYears(b, --years);
   let months = 0;
-  while (months < 11 && !isAfter(addMonths(cursor, months + 1), on)) months++;
+  while (months < 11 && !isAfter(addMonths(cursor, months + 1), o)) months++;
   cursor = addMonths(cursor, months);
-  return { years, months, days: diffDays(cursor, on) };
+  return { years, months, days: diffDays(cursor, o) };
 }
 /** Days from `from` until `target` (negative if target already passed). */
 export function daysUntil(target: BsDate, from: BsDate = todayBs()): number {
@@ -334,12 +398,26 @@ export function daysUntil(target: BsDate, from: BsDate = todayBs()): number {
 
 /** Today's BS date in an explicit timezone (default Asia/Kathmandu). */
 export function todayBs(timeZone = "Asia/Kathmandu", now: Date = new Date()): BsDate {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  if (typeof timeZone !== "string" || timeZone.length === 0 || timeZone.length > 100)
+    throw new InvalidDateError("Time zone must be an IANA name string");
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime()))
+    throw new InvalidDateError("now must be a valid Date");
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+  } catch {
+    // Intl throws RangeError for unknown zones; surface a typed error and
+    // never echo the untrusted zone string.
+    throw new InvalidDateError("Unknown time zone");
+  }
+  const get = (t: string): number => {
+    const value = parts.find((p) => p.type === t)?.value ?? "";
+    return /^[0-9]{1,6}$/.test(value) ? Number(value) : NaN;
+  };
   return adToBs({ year: get("year"), month: get("month"), day: get("day") });
 }
