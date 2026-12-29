@@ -60,12 +60,22 @@ for (let y = 0; y < PACKED.length; y++) {
 /** Total days covered by the table (BS 1970-01-01 through 2100-12-end). */
 export const TOTAL_DAYS = YEAR_START[PACKED.length];
 
+Object.freeze(PACKED);
+
+function assertIndex(value: number, max: number): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > max)
+    throw new RangeError("Calendar data index out of bounds");
+}
 export function monthLength(yearIndex: number, monthIndex: number): number {
+  assertIndex(yearIndex, PACKED.length - 1);
+  assertIndex(monthIndex, 11);
   return MONTH_DAYS[yearIndex * 12 + monthIndex];
 }
 export function yearLength(yearIndex: number): number {
+  assertIndex(yearIndex, PACKED.length - 1);
   return YEAR_START[yearIndex + 1] - YEAR_START[yearIndex];
 }
 export function yearStartSerial(yearIndex: number): number {
+  assertIndex(yearIndex, PACKED.length);
   return YEAR_START[yearIndex];
 }
