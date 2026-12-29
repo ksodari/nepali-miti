@@ -1,0 +1,100 @@
+name: Festival data check
+
+# Monthly check for a new BS year's official holiday notice.
+# Opens an issue for a human-verified data update; never guesses dates
+# and never opens a PR with unverified data.
+
+on:
+  schedule:
+    - cron: "17 3 1 * *" # monthly, 1st day 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned by full commit SHA (actions/github-script v7.0.1).
+      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        with:
+          script: |
+            // Latest BS year already shipped in the festival packs.
+            // Bump this when a new year's verified pack lands.
+            const KNOWN_LATEST_YEAR = 2083;
+            const MOHA_URL =
+              "https://www.moha.gov.np/page/government-and-public-holidays-in-2083";
+
+            let html = "";
+            try {
+              const res = await fetch(MOHA_URL, {
+                headers: { "user-agent": "nepali-miti-data-check" },
+                signal: AbortSignal.timeout(30000),
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              html = (await res.text()).slice(0, 2_000_000);
+            } catch (err) {
+              core.warning(`Could not fetch MoHA page: ${err.message}`);
+              return;
+            }
+
+            // Look for holiday notices for years after the known one.
+            // Only the fixed pattern below is matched; page content is
+            // never interpolated into shell commands or issue titles
+            // beyond the validated 4-digit year.
+            const years = new Set();
+            for (const m of html.matchAll(/holidays?[^0-9]{0,40}(20[0-9]{2})/gi)) {
+              const year = Number(m[1]);
+              if (year > KNOWN_LATEST_YEAR && year < KNOWN_LATEST_YEAR + 5) {
+                years.add(year);
+              }
+            }
+            // Also probe the predictable per-year URL for next year.
+            const nextYear = KNOWN_LATEST_YEAR + 1;
+            try {
+              const probe = await fetch(
+                `https://www.moha.gov.np/page/government-and-public-holidays-in-${nextYear}`,
+                {
+                  method: "HEAD",
+                  headers: { "user-agent": "nepali-miti-data-check" },
+                  signal: AbortSignal.timeout(30000),
+                },
+              );
+              if (probe.ok) years.add(nextYear);
+            } catch {
+              // Probe failure is not evidence; ignore.
+            }
+
+            if (years.size === 0) {
+              core.info(`No holiday notice newer than BS ${KNOWN_LATEST_YEAR} found.`);
+              return;
+            }
+
+            for (const year of [...years].sort()) {
+              const title = `Festival data: verify BS ${year} holiday notice`;
+              const existing = await github.rest.search.issuesAndPullRequests({
+                q: `repo:${context.repo.owner}/${context.repo.repo} is:issue in:title "${title}"`,
+              });
+              if (existing.data.total_count > 0) {
+                core.info(`Issue already exists for BS ${year}; skipping.`);
+                continue;
+              }
+              const body = [
+                `A Ministry of Home Affairs holiday notice for BS ${year} may now be published.`,
+                "",
+                "Next steps (human-verified, never auto-guessed):",
+                `1. Read the official Rajpatra notice for BS ${year} (start from ${MOHA_URL}).`,
+                "2. Cross-check dates with a second source.",
+                `3. Add \`src/data/festivals-${year}.ts\` with a source link, verification status, scope, and lastChecked for every entry.`,
+                "4. Bump KNOWN_LATEST_YEAR in .github/workflows/data-check.yml and note the data update in CHANGELOG.md.",
+              ].join("\n");
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+              core.info(`Opened issue for BS ${year}.`);
+            }
