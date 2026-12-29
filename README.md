@@ -35,9 +35,6 @@ nepali-miti puts the whole day-to-day calendar in one small package:
 npm install nepali-miti
 ```
 
-> Not yet published to npm — until the first release, use it from source:
-> `git clone https://github.com/ksodari/nepali-miti.git`, then
-> `npm install --ignore-scripts && npm run build`.
 
 Requires Node.js 20+ (or any modern bundler/browser). ESM and CJS builds,
 TypeScript types included, tree-shakeable (`sideEffects: false`).
