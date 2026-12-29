@@ -5,45 +5,120 @@
 A verified Bikram Sambat (BS) calendar library — Nepal's official calendar —
 for anyone, anywhere. Light, powerful, zero dependencies.
 
-> Status: early development. API may change before v1.
+> Status: early development (0.1.x). API may change before v1.
 
 ## Why
 
 Existing BS libraries convert dates, but festival/holiday data is often
 one-year-only, heavy, or unverified, and future-year tables disagree without
-saying which years are official. nepali-miti focuses on **verified,
-auto-updated festival and holiday data** with a source and verification
-status for every date, in tiny per-year packs.
+saying which years are official. nepali-miti focuses on **verified festival
+and holiday data** with a source and verification status for every date, in
+tiny per-year packs, on top of a small, hardened conversion core.
 
-## Planned features
+## Install
 
-- BS ↔ AD conversion, BS 1970–2100 (old records included)
-- Date arithmetic, calendar grid, fiscal year, age/countdown
-- Custom date formats with tokens, plus presets; English, Nepali
-  (Devanagari and romanized), Nepali digits
-- Festivals and holidays: today, upcoming, by year — with source links,
-  official/provisional status, wish messages, calendar (.ics) export
-- Customizable: timezone, week start, weekends/workdays, language, digits
-- Zero runtime dependencies, tree-shakeable, TypeScript types
+```sh
+npm install nepali-miti
+```
+
+> Not yet published to npm — until the first release, use it from source:
+> `git clone https://github.com/ksodari/nepali-miti.git`, then
+> `npm install --ignore-scripts && npm run build`.
+
+Requires Node.js 18+ (or any modern bundler/browser). ESM and CJS builds,
+TypeScript types included, tree-shakeable (`sideEffects: false`).
+
+## Usage
+
+### Core: conversion and formatting
+
+```ts
+import { adToBs, bsToAd, formatBs, parseBs, todayBs } from "nepali-miti";
+
+adToBs({ year: 2026, month: 12, day: 30 }); // { year: 2083, month: 9, day: 15 }
+bsToAd({ year: 2083, month: 9, day: 15 });  // { year: 2026, month: 12, day: 30 }
+
+formatBs(todayBs(), "dddd, DD MMMM YYYY");               // "Wednesday, 15 Poush 2083"
+formatBs(todayBs(), "DD MMMM YYYY", { language: "ne" }); // "१५ पुष २०८३"
+parseBs("15 Poush 2083", "DD MMMM YYYY");                // { year: 2083, month: 9, day: 15 }
+```
+
+Custom formats use tokens `YYYY YY MMMM MMM MM M DD D dddd ddd` and
+`[literal]` text; presets `iso`, `short`, `long`, and `nepaliLong` are
+available via `formatPreset`. Parsing accepts the same patterns back, so
+format → parse round-trips. Languages: English, Nepali (Devanagari), and
+romanized; digits: Latin or Devanagari.
+
+### Festivals and holidays
+
+```ts
+import { festivalsOn, upcomingFestivals, isPublicHoliday, toICalendar }
+  from "nepali-miti/festivals";
+import { todayBs } from "nepali-miti";
+
+festivalsOn(todayBs());                        // today's festivals, with source links
+upcomingFestivals(todayBs(), 5);               // next 5 festivals
+isPublicHoliday(todayBs());                    // boolean
+toICalendar(upcomingFestivals(todayBs(), 10)); // .ics string for calendar apps
+```
+
+Each festival entry carries English/Nepali/romanized names, a short
+description and wish message in English and Nepali, its scope (national,
+regional, Kathmandu Valley, …), a source URL, a verification status, and a
+last-checked date.
+
+## API summary
+
+| Area | Functions |
+| --- | --- |
+| Conversion | `adToBs`, `bsToAd`, `bsToSerial`, `serialToBs`, `adToSerial`, `serialToAd`, `todayBs(timeZone?)` |
+| Validation | `isValidBsDate`, `isValidAdDate`, `assertBsDate`, `assertAdDate`, `daysInMonth`, `daysInYear` |
+| Arithmetic | `addDays`, `addMonths`, `addYears`, `diffDays`, `compareBs`, `isBefore`, `isAfter`, `isEqual`, `startOfMonth`, `endOfMonth`, `startOfYear`, `endOfYear`, `weekday` |
+| Workdays | `isWeekend`, `isWorkday`, `addWorkdays` (customizable weekend; Nepal Saturday default) |
+| Calendar | `calendarGrid(year, month, { weekStart, weekend })`, `fiscalYear`, `ageOn`, `daysUntil` |
+| Format/parse | `formatBs`, `formatPreset`, `parseBs`, `toNepaliDigits`, `fromNepaliDigits`, `MONTH_NAMES`, `WEEKDAY_NAMES`, `FORMAT_PRESETS` |
+| Data status | `yearStatus`, `isProvisionalYear` |
+| Festivals (`/festivals`) | `festivalsOn`, `upcomingFestivals`, `festivalsInYear`, `festivalYears`, `isPublicHoliday`, `toICalendar` |
+| Errors | `NepaliMitiError`, `InvalidDateError`, `DateOutOfRangeError`, `ParseError`, `InvalidFormatError` |
+
+Invalid input throws typed errors — never silent wrong dates.
+
+## Data provenance and provisional years
+
+- Supported BS range: **1970–2100**, so old records and birth dates convert
+  too. Month lengths are official fact decided by the Nepal Panchanga
+  Nirnayak Samiti, not a formula; the table was cross-checked across
+  multiple published sources, with disagreements documented in
+  `src/data.ts`.
+- **Years from 2084 are provisional** — the official patro had not been
+  approved when the data was compiled, and published tables disagree for
+  future years. Check with `yearStatus(year)` / `isProvisionalYear(year)`;
+  do not rely on provisional years for legal dates.
+- Festival data (currently BS 2083) comes from the Ministry of Home Affairs
+  Rajpatra holiday notice, cross-checked against additional sources; every
+  entry links its source and records when it was last checked. Festivals
+  the official notice lists without a date are omitted, never guessed.
+- A scheduled workflow watches for each new BS year's official notice and
+  opens an issue for a verified data update — data is never auto-guessed.
+
+## Security
+
+Zero runtime dependencies, no network calls, no `eval`, and no regular
+expressions built from user input. Inputs are strictly validated (types,
+ranges, string-length caps) with typed errors; exported constants are
+frozen. See [SECURITY.md](./SECURITY.md) for reporting.
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md). Data contributions require a
+source for every date.
 
 ## License
 
 Free for personal and noncommercial use under the
 [PolyForm Noncommercial License 1.0.0](./LICENSE).
-Commercial use requires a separate paid license — contact the author.
+Commercial use — companies, paid apps, SaaS, internal business use —
+requires a separate paid license; contact the author via GitHub
+(@ksodari).
 
 Copyright © Kuber Sodari
-
-## Usage
-
-```ts
-import { adToBs, formatBs, parseBs, todayBs } from "nepali-miti";
-
-adToBs({ year: 2026, month: 12, day: 30 }); // { year: 2083, month: 9, day: 15 }
-formatBs(todayBs(), "dddd, DD MMMM YYYY");  // "Wednesday, 15 Poush 2083"
-formatBs(todayBs(), "DD MMMM YYYY", { language: "ne" }); // "१५ पुष २०८३"
-parseBs("15 Poush 2083", "DD MMMM YYYY");   // { year: 2083, month: 9, day: 15 }
-```
-
-Supported BS range: 1970-2100. Years from 2084 are provisional (patro not
-yet officially approved) — check with `yearStatus(year)`.
