@@ -1,0 +1,8 @@
+name: Festival/holiday data correction
+description: A festival or holiday date looks wrong
+labels: [data]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: Which date, and what should it be, description: Please link an official source (Rajpatra/MoHA/approved patro) — data changes need a source }
+    validations: { required: true }
