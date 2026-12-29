@@ -252,3 +252,157 @@ test("iCalendar export is injection-safe", () => {
   assert.throws(() => fest.toICalendar("nope"), m.InvalidDateError);
   assert.throws(() => fest.toICalendar(new Array(367).fill(evil[0])), m.InvalidDateError);
 });
+
+test("string converters strict ISO both ways", () => {
+  assert.equal(m.adToBsString("2026-12-30"), "2083-09-15");
+  assert.equal(m.bsToAdString("2083-09-15"), "2026-12-30");
+  assert.equal(m.adToBsString({ year: 2026, month: 12, day: 30 }, "DD MMMM YYYY"), "15 Poush 2083");
+  assert.equal(m.bsToAdString({ year: 2083, month: 9, day: 15 }, "DD MMM YYYY"), "30 Dec 2026");
+  assert.deepEqual(m.parseAd("2024-02-29"), { year: 2024, month: 2, day: 29 });
+  for (const bad of ["2026-2-3", "2026/12/30", "2026-02-30", " 2026-12-30", "2026-12-30T00:00:00Z", "0000-01-01", "२०२६-१२-३०", 42, null]) {
+    assert.throws(() => m.parseAd(bad), m.ParseError, String(bad));
+  }
+  assert.throws(() => m.bsToAdString("2083-09-31"), m.ParseError);
+});
+
+test("relative distance EN/NE/roman", () => {
+  const d = { year: 2083, month: 9, day: 15 };
+  assert.equal(m.formatDistanceBs(d, d), "today");
+  assert.equal(m.formatDistanceBs(d, m.addDays(d, 1)), "tomorrow");
+  assert.equal(m.formatDistanceBs(d, m.addDays(d, -1)), "yesterday");
+  assert.equal(m.formatDistanceBs(d, m.addDays(d, 15)), "in 15 days");
+  assert.equal(m.formatDistanceBs(d, m.addDays(d, 15), { language: "ne" }), "१५ दिनमा");
+  assert.equal(m.formatDistanceBs(d, m.addDays(d, 15), { language: "roman" }), "15 dinma");
+  assert.equal(m.formatDistanceBs(d, m.addDays(d, -60)), "2 months ago");
+  assert.equal(m.formatDistanceBs(d, m.addYears(d, 2)), "in 2 years");
+  assert.equal(m.formatDistanceBs(d, m.addDays(d, 15), { addSuffix: false }), "15 days");
+  assert.throws(() => m.formatDistanceBs(d, d, { language: "__proto__" }), m.InvalidFormatError);
+  assert.throws(() => m.formatDistanceBs(d, d, { addSuffix: "yes" }), m.InvalidFormatError);
+});
+
+test("interval helpers", () => {
+  const a = { year: 2083, month: 9, day: 10 };
+  const b = { year: 2083, month: 9, day: 20 };
+  const d = { year: 2083, month: 9, day: 15 };
+  assert.equal(m.isWithinIntervalBs(d, a, b), true);
+  assert.equal(m.isWithinIntervalBs(a, a, b), true);
+  assert.equal(m.isWithinIntervalBs(b, a, b), true);
+  assert.throws(() => m.isWithinIntervalBs(d, b, a), m.InvalidDateError);
+  assert.equal(m.eachDayOfIntervalBs(a, b).length, 11);
+  assert.throws(() => m.eachDayOfIntervalBs(a, m.addDays(a, 4000)), m.InvalidDateError);
+  assert.deepEqual(m.clampBs(d, b, { year: 2083, month: 9, day: 25 }), b);
+  assert.deepEqual(m.minBs([b, a, d]), a);
+  assert.deepEqual(m.maxBs([b, a, d]), b);
+  assert.throws(() => m.minBs([]), m.InvalidDateError);
+  assert.throws(() => m.maxBs("nope"), m.InvalidDateError);
+  assert.equal(m.isSameDay(d, { ...d }), true);
+  assert.equal(m.isSameMonth(d, a), true);
+  assert.equal(m.isSameYear(d, { year: 2083, month: 1, day: 1 }), true);
+  assert.equal(m.isSameYear(d, { year: 2084, month: 1, day: 1 }), false);
+});
+
+test("month-end and fiscal ranges", () => {
+  const d = { year: 2083, month: 9, day: 15 };
+  assert.deepEqual(m.monthEndBs(d), { year: 2083, month: 9, day: 30 });
+  assert.deepEqual(m.nextMonthEnd(d), { year: 2083, month: 9, day: 30 });
+  assert.deepEqual(m.nextMonthEnd(m.monthEndBs(d)), { year: 2083, month: 10, day: 29 });
+  assert.equal(m.fiscalMonthIndex(d), 6);
+  assert.deepEqual(m.fiscalQuarterRange(d), {
+    start: { year: 2083, month: 7, day: 1 }, end: { year: 2083, month: 9, day: 30 },
+    startYear: 2083, label: "2083/84", quarter: 2,
+  });
+  assert.deepEqual(m.fiscalYearRange(d), {
+    start: { year: 2083, month: 4, day: 1 }, end: { year: 2084, month: 3, day: 32 },
+    startYear: 2083, label: "2083/84",
+  });
+  assert.equal(m.fiscalYearLabel(d), "2083/84");
+  assert.equal(m.fiscalYearLabel(2083), "2083/84");
+  assert.throws(() => m.fiscalYearLabel(1969), m.DateOutOfRangeError);
+});
+
+test("holiday-aware workdays", () => {
+  const tamu = { year: 2083, month: 9, day: 15 }; // national holiday, Wednesday
+  assert.equal(m.isWorkingDay(tamu), true); // core: weekend only
+  assert.equal(fest.isWorkingDay(tamu), false); // festivals: holiday counts
+  assert.deepEqual(fest.nextWorkday({ year: 2083, month: 9, day: 14 }), { year: 2083, month: 9, day: 16 });
+  assert.deepEqual(fest.previousWorkday({ year: 2083, month: 9, day: 16 }), { year: 2083, month: 9, day: 14 });
+  assert.equal(fest.workdaysBetween({ year: 2083, month: 9, day: 14 }, { year: 2083, month: 9, day: 19 }), 3);
+  assert.equal(m.workdaysBetween({ year: 2083, month: 9, day: 14 }, { year: 2083, month: 9, day: 19 }), 4);
+  assert.equal(m.workdaysBetween({ year: 2083, month: 9, day: 19 }, { year: 2083, month: 9, day: 14 }), -4);
+  assert.deepEqual(m.nextWorkday({ year: 2083, month: 9, day: 17 }), { year: 2083, month: 9, day: 19 }); // skip Saturday
+  // Predicate must be a function returning boolean; always-holiday cannot hang.
+  assert.throws(() => m.isWorkingDay(tamu, { isHoliday: "yes" }), m.InvalidDateError);
+  assert.throws(() => m.isWorkingDay(tamu, { isHoliday: () => "yes" }), m.InvalidDateError);
+  assert.throws(() => m.nextWorkday(tamu, { isHoliday: () => true }), m.InvalidDateError);
+});
+
+test("age eligibility and service period", () => {
+  const birth = { year: 2067, month: 9, day: 15 };
+  const on = { year: 2083, month: 9, day: 15 };
+  assert.equal(m.hasReachedAge(birth, 16, on), true);
+  assert.equal(m.hasReachedAge(birth, 16, m.addDays(on, -1)), false);
+  assert.equal(m.hasReachedAge(birth, 0, birth), true);
+  assert.deepEqual(m.dateAtAge(birth, 16), on);
+  assert.throws(() => m.hasReachedAge(birth, -1, on), m.InvalidDateError);
+  assert.throws(() => m.dateAtAge(birth, 1.5), m.InvalidDateError);
+  assert.deepEqual(m.servicePeriod({ year: 2080, month: 1, day: 1 }, on),
+    { years: 3, months: 8, days: 14 });
+  assert.throws(() => m.servicePeriod(on, birth), m.InvalidDateError);
+});
+
+test("recurrence annual and monthly", () => {
+  const d = { year: 2083, month: 9, day: 15 };
+  assert.deepEqual(m.nextAnnualBs({ year: 2050, month: 9, day: 15 }, d), d);
+  assert.deepEqual(m.nextAnnualBs({ year: 2050, month: 9, day: 15 }, d, { inclusive: false }),
+    { year: 2084, month: 9, day: 15 });
+  assert.deepEqual(m.nextAnnualBs({ year: 2050, month: 1, day: 1 }, d), { year: 2084, month: 1, day: 1 });
+  assert.deepEqual(m.monthlyOnDay(32, d), { year: 2083, month: 9, day: 30 }); // clamped
+  assert.deepEqual(m.monthlyOnDay(15, d), d);
+  assert.deepEqual(m.monthlyOnDay(15, d, { inclusive: false }), { year: 2083, month: 10, day: 15 });
+  assert.throws(() => m.monthlyOnDay(33, d), m.InvalidDateError);
+  assert.throws(() => m.monthlyOnDay(15, d, { inclusive: "yes" }), m.InvalidDateError);
+});
+
+test("week and year-position helpers", () => {
+  const d = { year: 2083, month: 9, day: 15 }; // Wednesday
+  assert.deepEqual(m.startOfWeek(d), { year: 2083, month: 9, day: 12 }); // Sunday
+  assert.deepEqual(m.endOfWeek(d), { year: 2083, month: 9, day: 18 }); // Saturday
+  assert.deepEqual(m.startOfWeek(d, { weekStart: 1 }), { year: 2083, month: 9, day: 13 });
+  assert.equal(m.weekOfMonth(d), 3);
+  assert.deepEqual(m.nthWeekdayOfMonth(2083, 9, 6, 2), { year: 2083, month: 9, day: 11 });
+  assert.deepEqual(m.nthWeekdayOfMonth(2083, 9, 6, -1), { year: 2083, month: 9, day: 25 });
+  assert.throws(() => m.nthWeekdayOfMonth(2083, 9, 6, 5), m.InvalidDateError);
+  assert.throws(() => m.nthWeekdayOfMonth(2083, 9, 7, 1), m.InvalidDateError);
+  assert.equal(m.dayOfYearBs({ year: 2083, month: 1, day: 1 }), 1);
+  assert.equal(m.dayOfYearBs(d), 261);
+  assert.equal(m.daysRemainingInMonth(d), 15);
+  assert.equal(m.daysRemainingInYear(m.endOfYear(d)), 0);
+});
+
+test("dual format", () => {
+  const d = { year: 2083, month: 9, day: 15 };
+  assert.equal(m.formatDual(d), "15 Poush 2083 (30 Dec 2026)");
+  assert.equal(m.formatDual("2083-09-15"), "15 Poush 2083 (30 Dec 2026)");
+  assert.equal(m.formatDual(d, { language: "ne" }), "१५ पुष २०८३ (३० डिस २०२६)");
+  assert.equal(m.formatDual(d, { bsPattern: "YYYY-MM-DD", adPattern: "YYYY-MM-DD" }),
+    "2083-09-15 (2026-12-30)");
+  assert.throws(() => m.formatDual(d, { bsPattern: 42 }), m.InvalidFormatError);
+});
+
+test("festival filters and holidaysBetween", () => {
+  const tamu = { year: 2083, month: 9, day: 15 };
+  assert.equal(fest.festivalsOn(tamu, { scope: "national" }).length, 1);
+  assert.equal(fest.festivalsOn(tamu, { scope: "kathmandu-valley" }).length, 0);
+  assert.equal(fest.festivalsOn(tamu, { type: "festival" }).length, 0);
+  assert.equal(fest.festivalsInYear(2083, { scope: "national" }).length, 23);
+  assert.equal(fest.isPublicHoliday(tamu, { scope: "national" }), true);
+  assert.equal(fest.isPublicHoliday(tamu, { scope: "terai-districts" }), false);
+  const between = fest.holidaysBetween(tamu, { year: 2083, month: 10, day: 29 });
+  assert.deepEqual(between.map((x) => x.id),
+    ["tamu-lhosar", "prithvi-jayanti", "maghe-sankranti", "martyrs-day", "sonam-lhosar"]);
+  assert.throws(() => fest.holidaysBetween({ year: 2083, month: 10, day: 1 }, tamu), m.InvalidDateError);
+  assert.throws(() => fest.festivalsOn(tamu, { type: "__proto__" }), m.InvalidDateError);
+  assert.throws(() => fest.festivalsOn(tamu, { scope: ["national", 42] }), m.InvalidDateError);
+  assert.throws(() => fest.festivalsOn(tamu, { scope: "x".repeat(100) }), m.InvalidDateError);
+  assert.throws(() => fest.festivalsOn(tamu, "national"), m.InvalidDateError);
+});
