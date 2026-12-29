@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project follows [Semantic Versioning](https://semver.org/).
 Festival/holiday data updates ship as minor releases and are noted here.
 
+## [0.1.2] - 2026-12-30
+
+### Added
+
+- CODE_OF_CONDUCT, issue/PR templates, examples
+- Commercial license contact (yearly subscription) in README
+
 ## [0.1.1] - 2026-12-30
 
 ### Fixed
