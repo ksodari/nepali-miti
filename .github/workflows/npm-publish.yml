@@ -16,4 +16,11 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm install --ignore-scripts
       - run: npm test
-      - run: npm publish --provenance --access public
+      - name: Publish (skip if version already on npm)
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if npm view "nepali-miti@$V" version >/dev/null 2>&1; then
+            echo "nepali-miti@$V already published, skipping"
+          else
+            npm publish --provenance --access public
+          fi
