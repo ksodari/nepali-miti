@@ -42,6 +42,10 @@ rules:
 4. Names, descriptions, and wish messages in English and Nepali
    (Devanagari + romanized name).
 
+## Releasing
+
+Maintainers: follow [RELEASING.md](./RELEASING.md) for every release.
+
 ## License of contributions
 
 nepali-miti is dual-licensed: free for noncommercial use under the
