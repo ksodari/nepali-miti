@@ -142,7 +142,8 @@ source for every date.
 Free for personal and noncommercial use under the
 [PolyForm Noncommercial License 1.0.0](./LICENSE).
 Commercial use — companies, paid apps, SaaS, internal business use —
-requires a separate paid license; contact the author via GitHub
-(@ksodari).
+requires a separate paid license, offered as a yearly subscription
+(includes festival/holiday data updates and support). Contact:
+ksodari7@gmail.com
 
 Copyright © 2026 Kuber Sodari
