@@ -211,3 +211,44 @@ test("security: circular / hostile objects give typed errors, not crashes", () =
   assert.throws(() => m.bsToAd(hostile), m.InvalidDateError);
   assert.equal(m.isValidBsDate(hostile), false);
 });
+
+import * as fest from "../dist/esm/festivals.js";
+
+test("festivals 2083 pack", () => {
+  const all = fest.festivalsInYear(2083);
+  assert.equal(all.length, 30);
+  assert.deepEqual(fest.festivalYears(), [2083]);
+  assert.deepEqual(fest.festivalsInYear(2084), []);
+  for (const f of all) {
+    assert.deepEqual(m.bsToAd(f.bs), f.ad, f.id);
+    assert.equal(f.verification, "official");
+    assert.equal(f.lastChecked, "2026-12-30");
+    assert.ok(f.source.startsWith("https://"));
+    assert.ok(Object.isFrozen(f) && Object.isFrozen(f.name));
+  }
+  const tamu = fest.festivalsOn({ year: 2083, month: 9, day: 15 });
+  assert.equal(tamu[0].id, "tamu-lhosar");
+  assert.equal(fest.isPublicHoliday({ year: 2083, month: 9, day: 15 }), true);
+  assert.equal(fest.isPublicHoliday({ year: 2083, month: 9, day: 16 }), false);
+  const dashain = fest.festivalsOn({ year: 2083, month: 7, day: 4 });
+  assert.equal(dashain[0].id, "vijaya-dashami");
+  assert.deepEqual(dashain[0].ad, { year: 2026, month: 10, day: 21 });
+  const up = fest.upcomingFestivals({ year: 2083, month: 9, day: 15 }, 3);
+  assert.deepEqual(up.map((f) => f.id), ["tamu-lhosar", "prithvi-jayanti", "maghe-sankranti"]);
+  assert.throws(() => fest.upcomingFestivals({ year: 2083, month: 1, day: 1 }, 1e9), m.InvalidDateError);
+  assert.throws(() => fest.festivalsOn({ year: 2083, month: 13, day: 1 }), m.InvalidDateError);
+});
+
+test("iCalendar export is injection-safe", () => {
+  const ics = fest.toICalendar(fest.festivalsInYear(2083));
+  assert.ok(ics.startsWith("BEGIN:VCALENDAR\r\n"));
+  assert.equal(ics.split("BEGIN:VEVENT").length - 1, 30);
+  assert.ok(ics.includes("DTSTART;VALUE=DATE:20261021"));
+  const evil = [{ id: "x\r\nBEGIN:VEVENT", bs: { year: 2083, month: 1, day: 1 }, ad: { year: 2026, month: 4, day: 14 },
+    name: { en: "Hi, there; test\nSUMMARY:injected" }, description: { en: "a,b;c" }, source: "https://example.com" }];
+  const out = fest.toICalendar(evil);
+  assert.equal(out.split("BEGIN:VEVENT").length - 1, 1);
+  assert.ok(out.includes("Hi\\, there\\; test\\nSUMMARY:injected"));
+  assert.throws(() => fest.toICalendar("nope"), m.InvalidDateError);
+  assert.throws(() => fest.toICalendar(new Array(367).fill(evil[0])), m.InvalidDateError);
+});
