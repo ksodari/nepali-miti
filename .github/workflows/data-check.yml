@@ -17,8 +17,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      # Pinned by full commit SHA (actions/github-script v7.0.1).
-      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+      # Pinned by full commit SHA (actions/github-script v9.0.0).
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           script: |
             // Latest BS year already shipped in the festival packs.
