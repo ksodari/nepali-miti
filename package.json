@@ -1,7 +1,7 @@
 {
   "name": "nepali-miti",
-  "version": "0.1.1",
-  "description": "Verified Bikram Sambat (BS) calendar library — conversion, custom formats, fiscal year. Miti means date in Nepali.",
+  "version": "0.1.2",
+  "description": "Verified Bikram Sambat (BS) calendar library \u2014 conversion, custom formats, fiscal year. Miti means date in Nepali.",
   "type": "module",
   "license": "PolyForm-Noncommercial-1.0.0",
   "author": "Kuber Sodari",
