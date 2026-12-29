@@ -1,5 +1,9 @@
 # nepali-miti
 
+[![npm version](https://img.shields.io/npm/v/nepali-miti.svg)](https://www.npmjs.com/package/nepali-miti)
+[![npm downloads](https://img.shields.io/npm/dm/nepali-miti.svg)](https://www.npmjs.com/package/nepali-miti)
+[![license](https://img.shields.io/npm/l/nepali-miti.svg)](./LICENSE)
+
 **Miti means date in Nepali.**
 
 A verified Bikram Sambat (BS) calendar library — Nepal's official calendar —
@@ -34,7 +38,6 @@ nepali-miti puts the whole day-to-day calendar in one small package:
 ```sh
 npm install nepali-miti
 ```
-
 
 Requires Node.js 20+ (or any modern bundler/browser). ESM and CJS builds,
 TypeScript types included, tree-shakeable (`sideEffects: false`).
@@ -142,4 +145,4 @@ Commercial use — companies, paid apps, SaaS, internal business use —
 requires a separate paid license; contact the author via GitHub
 (@ksodari).
 
-Copyright © Kuber Sodari
+Copyright © 2026 Kuber Sodari
