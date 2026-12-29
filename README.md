@@ -39,7 +39,7 @@ npm install nepali-miti
 > `git clone https://github.com/ksodari/nepali-miti.git`, then
 > `npm install --ignore-scripts && npm run build`.
 
-Requires Node.js 18+ (or any modern bundler/browser). ESM and CJS builds,
+Requires Node.js 20+ (or any modern bundler/browser). ESM and CJS builds,
 TypeScript types included, tree-shakeable (`sideEffects: false`).
 
 ## Usage
