@@ -11,7 +11,7 @@ npm install --ignore-scripts
 npm test   # builds (ESM + CJS) and runs the test suite
 ```
 
-Requirements: Node.js 18+. The only dev dependency is TypeScript; the
+Requirements: Node.js 20+. The only dev dependency is TypeScript; the
 library itself has zero runtime dependencies and must stay that way.
 
 ## Guidelines
