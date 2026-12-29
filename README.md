@@ -9,11 +9,25 @@ for anyone, anywhere. Light, powerful, zero dependencies.
 
 ## Why
 
-Existing BS libraries convert dates, but festival/holiday data is often
-one-year-only, heavy, or unverified, and future-year tables disagree without
-saying which years are official. nepali-miti focuses on **verified festival
-and holiday data** with a source and verification status for every date, in
-tiny per-year packs, on top of a small, hardened conversion core.
+Existing BS libraries each cover a piece: the most-downloaded converters do
+conversion and formatting only; some add fiscal year but no festivals;
+festival data elsewhere is often one-year-only, megabytes heavy, fetched
+from a CDN, or license-restricted. Future-year month tables also disagree
+between libraries, without saying which years are official.
+
+nepali-miti puts the whole day-to-day calendar in one small package:
+
+- **Verified festival and holiday data** — a source link and verification
+  status for every date, in tiny per-year packs, with an automated check
+  that notices when a new official year is published
+- **Honest provisional years** — years not yet officially approved are
+  marked provisional instead of silently guessed
+- **Complete core** — BS ↔ AD both ways (BS 1970–2100, old records
+  included), custom date formats, fiscal year, holiday-aware workdays,
+  age/eligibility, recurrence, relative time, dual BS/AD formatting
+- **Light and hardened** — zero runtime dependencies, tree-shakeable,
+  strict input validation, no regex built from user input, full test suite
+  and CI
 
 ## Install
 
