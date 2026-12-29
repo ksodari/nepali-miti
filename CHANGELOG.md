@@ -33,6 +33,14 @@ Festival/holiday data updates ship as minor releases and are noted here.
 - CI (Node 20/22 build, tests, dependency audit) and a monthly data-check
   workflow that opens an issue when a new BS year's official holiday notice
   appears.
+- Everyday helpers: strict ISO string converters both ways
+  (`adToBsString` / `bsToAdString` / `parseAd`), relative distance
+  ("in 15 days" / "१५ दिनमा"), interval helpers, month-end and fiscal
+  ranges/labels, holiday-aware workday deadlines, age eligibility
+  (`hasReachedAge`, `dateAtAge`, `servicePeriod`), BS recurrence
+  (annual/monthly), week and year-position helpers, dual BS/AD formatting
+  ("15 Poush 2083 (30 Dec 2026)"), and festival scope/type filters with
+  `holidaysBetween`. Same validation/caps/typed-error standards.
 - Dual licensing: PolyForm Noncommercial 1.0.0 for noncommercial use;
   commercial use requires a separate paid license.
 
