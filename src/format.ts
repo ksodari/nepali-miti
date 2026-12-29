@@ -1,4 +1,4 @@
-import { assertBsDate, weekday, type BsDate } from "./core.js";
+import { adToBs, adToSerial, assertAdDate, assertBsDate, bsToAd, diffDays, weekday, type AdDate, type BsDate } from "./core.js";
 import { InvalidFormatError, ParseError } from "./errors.js";
 
 export type Language = "en" | "ne" | "roman";
@@ -295,4 +295,149 @@ export function parseBs(input: string, pattern = "YYYY-MM-DD"): BsDate {
   } catch {
     throw new ParseError("Parsed date is not a real BS date");
   }
+}
+
+/* String converters, relative distance, dual BS/AD formatting.
+   Same rules: strict validation, no regex from input, no echoed input. */
+
+const AD_MONTH_NAMES: Readonly<Record<Language, readonly string[]>> = freezeNames({
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  roman: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  ne: ["जनवरी", "फेब्रुअरी", "मार्च", "अप्रिल", "मे", "जुन", "जुलाई", "अगस्ट", "सेप्टेम्बर", "अक्टोबर", "नोभेम्बर", "डिसेम्बर"],
+});
+
+/** Strict ISO AD date: exactly "YYYY-MM-DD", real calendar date only. */
+export function parseAd(input: string): AdDate {
+  if (typeof input !== "string" || input.length !== 10 || input[4] !== "-" || input[7] !== "-")
+    throw new ParseError("AD date must be strict ISO YYYY-MM-DD");
+  for (const i of [0, 1, 2, 3, 5, 6, 8, 9]) {
+    if (!isDigit(input[i])) throw new ParseError("AD date must be strict ISO YYYY-MM-DD");
+  }
+  const date: AdDate = {
+    year: Number(input.slice(0, 4)),
+    month: Number(input.slice(5, 7)),
+    day: Number(input.slice(8, 10)),
+  };
+  try {
+    return assertAdDate(date);
+  } catch {
+    throw new ParseError("Not a real AD date");
+  }
+}
+
+/** Format an AD date with the same tokens as formatBs. */
+export function formatAd(date: AdDate, pattern = "YYYY-MM-DD", options?: FormatOptions): string {
+  const d = assertAdDate(date);
+  const { language, digits } = resolveOptions(options);
+  const wd = ((adToSerial(d) % 7) + 7) % 7; // serial 0 = Sunday
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const values: Readonly<Record<string, string>> = Object.freeze({
+    YYYY: String(d.year).padStart(4, "0"),
+    YY: pad(d.year % 100),
+    MMMM: AD_MONTH_NAMES[language][d.month - 1],
+    MMM: AD_MONTH_NAMES[language][d.month - 1].slice(0, 3),
+    MM: pad(d.month),
+    M: String(d.month),
+    DD: pad(d.day),
+    D: String(d.day),
+    dddd: WEEKDAY_NAMES[language][wd],
+    ddd: WEEKDAY_NAMES[language][wd].slice(0, 3),
+  });
+  let out = "";
+  for (const token of tokenize(pattern)) {
+    out += token.kind === "literal" ? token.text : values[token.name];
+  }
+  return digits === "devanagari" ? toNepaliDigits(out) : out;
+}
+
+/** AD string/object -> BS string. Default pattern "YYYY-MM-DD". */
+export function adToBsString(
+  input: string | AdDate,
+  pattern = "YYYY-MM-DD",
+  options?: FormatOptions,
+): string {
+  const ad = typeof input === "string" ? parseAd(input) : assertAdDate(input);
+  return formatBs(adToBs(ad), pattern, options);
+}
+/** BS string/object -> AD string. Default pattern "YYYY-MM-DD". */
+export function bsToAdString(
+  input: string | BsDate,
+  pattern = "YYYY-MM-DD",
+  options?: FormatOptions,
+): string {
+  const bs = typeof input === "string" ? parseBs(input) : assertBsDate(input);
+  return formatAd(bsToAd(bs), pattern, options);
+}
+
+export interface DistanceOptions extends FormatOptions {
+  /** Include "in"/"ago" style suffix. Default true. */
+  addSuffix?: boolean;
+}
+const DISTANCE_WORDS = Object.freeze({
+  en: Object.freeze({
+    today: "today", tomorrow: "tomorrow", yesterday: "yesterday",
+    day: ["day", "days"], month: ["month", "months"], year: ["year", "years"],
+    future: (s: string) => `in ${s}`, past: (s: string) => `${s} ago`,
+  }),
+  ne: Object.freeze({
+    today: "आज", tomorrow: "भोलि", yesterday: "हिजो",
+    day: ["दिन", "दिन"], month: ["महिना", "महिना"], year: ["वर्ष", "वर्ष"],
+    future: (s: string) => `${s}मा`, past: (s: string) => `${s} अगाडि`,
+  }),
+  roman: Object.freeze({
+    today: "aaja", tomorrow: "bholi", yesterday: "hijo",
+    day: ["din", "din"], month: ["mahina", "mahina"], year: ["barsha", "barsha"],
+    future: (s: string) => `${s}ma`, past: (s: string) => `${s} agadi`,
+  }),
+});
+/**
+ * Human distance from `from` to `to`: "in 15 days", "१५ दिनमा",
+ * "2 months ago", "tomorrow". Single largest unit, rounded.
+ */
+export function formatDistanceBs(from: BsDate, to: BsDate, options?: DistanceOptions): string {
+  const days = diffDays(from, to);
+  const { language, digits } = resolveOptions(options);
+  if (options !== undefined && options.addSuffix !== undefined && typeof options.addSuffix !== "boolean")
+    throw new InvalidFormatError("addSuffix must be a boolean");
+  const addSuffix = options?.addSuffix === undefined ? true : options.addSuffix;
+  const words = DISTANCE_WORDS[language];
+  if (days === 0) return words.today;
+  if (addSuffix && days === 1) return words.tomorrow;
+  if (addSuffix && days === -1) return words.yesterday;
+  const abs = Math.abs(days);
+  let value: number;
+  let unit: "day" | "month" | "year";
+  if (abs < 30) {
+    value = abs;
+    unit = "day";
+  } else if (abs < 365) {
+    value = Math.min(11, Math.max(1, Math.round(abs / 30.44)));
+    unit = "month";
+  } else {
+    value = Math.max(1, Math.round(abs / 365.25));
+    unit = "year";
+  }
+  const number = digits === "devanagari" ? toNepaliDigits(String(value)) : String(value);
+  const core = `${number} ${words[unit][value === 1 ? 0 : 1]}`;
+  if (!addSuffix) return core;
+  return days > 0 ? words.future(core) : words.past(core);
+}
+
+export interface DualFormatOptions extends FormatOptions {
+  /** BS pattern. Default "DD MMMM YYYY". */
+  bsPattern?: string;
+  /** AD pattern. Default "DD MMM YYYY". */
+  adPattern?: string;
+}
+/** "15 Poush 2083 (30 Dec 2026)" — BS first, AD in parentheses. */
+export function formatDual(date: BsDate | string, options?: DualFormatOptions): string {
+  const bs = typeof date === "string" ? parseBs(date) : assertBsDate(date);
+  if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options)))
+    throw new InvalidFormatError("Options must be an object");
+  const bsPattern = options?.bsPattern === undefined ? "DD MMMM YYYY" : options.bsPattern;
+  const adPattern = options?.adPattern === undefined ? "DD MMM YYYY" : options.adPattern;
+  if (typeof bsPattern !== "string" || typeof adPattern !== "string")
+    throw new InvalidFormatError("Patterns must be strings");
+  const formatOptions: FormatOptions = { language: options?.language, digits: options?.digits };
+  return `${formatBs(bs, bsPattern, formatOptions)} (${formatAd(bsToAd(bs), adPattern, formatOptions)})`;
 }
