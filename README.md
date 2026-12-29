@@ -33,3 +33,17 @@ Free for personal and noncommercial use under the
 Commercial use requires a separate paid license — contact the author.
 
 Copyright © Kuber Sodari
+
+## Usage
+
+```ts
+import { adToBs, formatBs, parseBs, todayBs } from "nepali-miti";
+
+adToBs({ year: 2026, month: 12, day: 30 }); // { year: 2083, month: 9, day: 15 }
+formatBs(todayBs(), "dddd, DD MMMM YYYY");  // "Wednesday, 15 Poush 2083"
+formatBs(todayBs(), "DD MMMM YYYY", { language: "ne" }); // "१५ पुष २०८३"
+parseBs("15 Poush 2083", "DD MMMM YYYY");   // { year: 2083, month: 9, day: 15 }
+```
+
+Supported BS range: 1970-2100. Years from 2084 are provisional (patro not
+yet officially approved) — check with `yearStatus(year)`.
