@@ -6,8 +6,7 @@ Please report security issues privately, not in a public issue:
 
 - Preferred: open a private report via GitHub Security Advisories on this
   repository ("Security" tab → "Report a vulnerability").
-- Or email the maintainer: <!-- TODO: maintainer email --> security reports
-  to the address listed on the GitHub profile of @ksodari.
+- Or contact the maintainer via the GitHub profile of @ksodari.
 
 Please include: affected version, a minimal reproduction, and impact.
 Do not include secrets, tokens, or other people's personal data in a report,
@@ -26,7 +25,8 @@ fix before public disclosure.
 
 Only the latest release receives security fixes. There are no runtime
 dependencies, so the supply-chain surface is limited to the published
-package itself; releases are published with npm provenance.
+package itself; from 0.1.1 onward releases are published from GitHub
+via trusted publishing (OIDC) with npm provenance.
 
 ## Scope notes
 
