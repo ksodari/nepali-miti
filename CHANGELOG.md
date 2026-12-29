@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project follows [Semantic Versioning](https://semver.org/).
 Festival/holiday data updates ship as minor releases and are noted here.
 
+## [0.1.1] - 2026-12-30
+
+### Fixed
+
+- Documentation: removed stale "not yet published" note from the README
+  (the package is on npm), added npm version/downloads/license badges,
+  cleaned up stale notes in SECURITY.md and CONTRIBUTING.md, and
+  corrected the CI Node versions listed below. No API or data changes;
+  first release published via GitHub trusted publishing with provenance.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added
@@ -30,7 +40,7 @@ Festival/holiday data updates ship as minor releases and are noted here.
 - Security hardening: strict validation with typed errors, no regex built
   from user input, prototype-pollution and overflow/DoS guards, frozen
   exported constants, zero runtime dependencies.
-- CI (Node 20/22 build, tests, dependency audit) and a monthly data-check
+- CI (Node 20/22/24 build, tests, dependency audit) and a monthly data-check
   workflow that opens an issue when a new BS year's official holiday notice
   appears.
 - Everyday helpers: strict ISO string converters both ways
@@ -44,4 +54,5 @@ Festival/holiday data updates ship as minor releases and are noted here.
 - Dual licensing: PolyForm Noncommercial 1.0.0 for noncommercial use;
   commercial use requires a separate paid license.
 
-[Unreleased]: https://github.com/ksodari/nepali-miti
+[0.1.1]: https://github.com/ksodari/nepali-miti/releases/tag/v0.1.1
+[0.1.0]: https://github.com/ksodari/nepali-miti/releases/tag/v0.1.0
