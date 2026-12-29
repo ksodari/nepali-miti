@@ -33,10 +33,15 @@ TypeScript types included, tree-shakeable (`sideEffects: false`).
 ### Core: conversion and formatting
 
 ```ts
-import { adToBs, bsToAd, formatBs, parseBs, todayBs } from "nepali-miti";
+import { adToBs, bsToAd, formatBs, parseBs, todayBs,
+         adToBsString, bsToAdString, formatDual, formatDistanceBs } from "nepali-miti";
 
 adToBs({ year: 2026, month: 12, day: 30 }); // { year: 2083, month: 9, day: 15 }
 bsToAd({ year: 2083, month: 9, day: 15 });  // { year: 2026, month: 12, day: 30 }
+adToBsString("2026-12-30");                 // "2083-09-15"
+bsToAdString("2083-09-15");                 // "2026-12-30"
+formatDual(todayBs());                      // "15 Poush 2083 (30 Dec 2026)"
+formatDistanceBs(todayBs(), parseBs("2083-10-01")); // "in 16 days"
 
 formatBs(todayBs(), "dddd, DD MMMM YYYY");               // "Wednesday, 15 Poush 2083"
 formatBs(todayBs(), "DD MMMM YYYY", { language: "ne" }); // "१५ पुष २०८३"
@@ -52,13 +57,15 @@ romanized; digits: Latin or Devanagari.
 ### Festivals and holidays
 
 ```ts
-import { festivalsOn, upcomingFestivals, isPublicHoliday, toICalendar }
-  from "nepali-miti/festivals";
+import { festivalsOn, upcomingFestivals, isPublicHoliday, holidaysBetween,
+         nextWorkday, toICalendar } from "nepali-miti/festivals";
 import { todayBs } from "nepali-miti";
 
 festivalsOn(todayBs());                        // today's festivals, with source links
 upcomingFestivals(todayBs(), 5);               // next 5 festivals
 isPublicHoliday(todayBs());                    // boolean
+festivalsOn(todayBs(), { scope: "national" }); // filtered by scope/type
+nextWorkday(todayBs());                        // skips Saturday + national holidays
 toICalendar(upcomingFestivals(todayBs(), 10)); // .ics string for calendar apps
 ```
 
@@ -71,14 +78,17 @@ last-checked date.
 
 | Area | Functions |
 | --- | --- |
-| Conversion | `adToBs`, `bsToAd`, `bsToSerial`, `serialToBs`, `adToSerial`, `serialToAd`, `todayBs(timeZone?)` |
+| Conversion | `adToBs`, `bsToAd`, `bsToSerial`, `serialToBs`, `adToSerial`, `serialToAd`, `todayBs(timeZone?)`, `parseAd`, `adToBsString`, `bsToAdString`, `formatAd`, `formatDual` |
 | Validation | `isValidBsDate`, `isValidAdDate`, `assertBsDate`, `assertAdDate`, `daysInMonth`, `daysInYear` |
 | Arithmetic | `addDays`, `addMonths`, `addYears`, `diffDays`, `compareBs`, `isBefore`, `isAfter`, `isEqual`, `startOfMonth`, `endOfMonth`, `startOfYear`, `endOfYear`, `weekday` |
-| Workdays | `isWeekend`, `isWorkday`, `addWorkdays` (customizable weekend; Nepal Saturday default) |
-| Calendar | `calendarGrid(year, month, { weekStart, weekend })`, `fiscalYear`, `ageOn`, `daysUntil` |
-| Format/parse | `formatBs`, `formatPreset`, `parseBs`, `toNepaliDigits`, `fromNepaliDigits`, `MONTH_NAMES`, `WEEKDAY_NAMES`, `FORMAT_PRESETS` |
+| Intervals | `isWithinIntervalBs`, `eachDayOfIntervalBs` (capped), `clampBs`, `minBs`, `maxBs`, `isSameDay`, `isSameMonth`, `isSameYear` |
+| Workdays | `isWeekend`, `isWorkday`, `isWorkingDay`, `addWorkdays`, `nextWorkday`, `previousWorkday`, `workdaysBetween` (customizable weekend + holiday predicate; holiday-aware versions in `/festivals`) |
+| Calendar | `calendarGrid(year, month, { weekStart, weekend })`, `startOfWeek`, `endOfWeek`, `weekOfMonth`, `nthWeekdayOfMonth`, `dayOfYearBs`, `daysRemainingInMonth`, `daysRemainingInYear`, `monthEndBs`, `nextMonthEnd` |
+| Fiscal | `fiscalYear`, `fiscalMonthIndex`, `fiscalQuarterRange`, `fiscalYearRange`, `fiscalYearLabel` |
+| Age/recurrence | `ageOn`, `hasReachedAge`, `dateAtAge`, `servicePeriod`, `daysUntil`, `nextAnnualBs`, `monthlyOnDay` |
+| Format/parse | `formatBs`, `formatPreset`, `parseBs`, `formatDistanceBs`, `toNepaliDigits`, `fromNepaliDigits`, `MONTH_NAMES`, `WEEKDAY_NAMES`, `FORMAT_PRESETS` |
 | Data status | `yearStatus`, `isProvisionalYear` |
-| Festivals (`/festivals`) | `festivalsOn`, `upcomingFestivals`, `festivalsInYear`, `festivalYears`, `isPublicHoliday`, `toICalendar` |
+| Festivals (`/festivals`) | `festivalsOn(date, { scope, type })`, `upcomingFestivals`, `festivalsInYear`, `festivalYears`, `isPublicHoliday`, `holidaysBetween`, `isWorkingDay`, `nextWorkday`, `previousWorkday`, `workdaysBetween`, `toICalendar` |
 | Errors | `NepaliMitiError`, `InvalidDateError`, `DateOutOfRangeError`, `ParseError`, `InvalidFormatError` |
 
 Invalid input throws typed errors — never silent wrong dates.
