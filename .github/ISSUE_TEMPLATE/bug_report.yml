@@ -1,0 +1,12 @@
+name: Bug report
+description: Something converts or formats wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: Include input date, expected and actual output }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: nepali-miti version }
+    validations: { required: true }
