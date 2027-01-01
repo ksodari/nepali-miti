@@ -1,7 +1,7 @@
 <!--
 Title format: [type] - brief title
 Types: feat, fix, data, docs, chore, refactor, test
-Example: [data] - Add BS 2084 festival pack
+Example: [data] - Add the new BS year's festival pack
 -->
 
 ## Summary

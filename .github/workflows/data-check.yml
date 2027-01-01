@@ -25,7 +25,7 @@ jobs:
             // Bump this when a new year's verified pack lands.
             const KNOWN_LATEST_YEAR = 2083;
             const MOHA_URL =
-              "https://www.moha.gov.np/page/government-and-public-holidays-in-2083";
+              `https://www.moha.gov.np/page/government-and-public-holidays-in-${KNOWN_LATEST_YEAR}`;
 
             let html = "";
             try {

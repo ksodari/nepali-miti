@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project follows [Semantic Versioning](https://semver.org/).
 Festival/holiday data updates ship as minor releases and are noted here.
 
+## [0.1.3] - 2027-01-02
+
+### Changed
+
+- Documentation only: README no longer hard-quotes specific festival or
+  provisional years (they rot yearly). Wording now points to
+  `festivalYears()` / `PROVISIONAL_FROM_YEAR`, and `todayBs()` examples
+  with fixed output comments were replaced with fixed-date examples.
+  No API or data changes.
+
 ## [0.1.2] - 2026-12-30
 
 ### Added

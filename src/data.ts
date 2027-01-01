@@ -13,8 +13,9 @@
  *   1977       - two sources, tie; nepali-date-utils value taken (disputed).
  *   2085-2099  - sources disagree on future years; majority taken.
  *   2096       - one source summed to 364 days (invalid) and was rejected.
- * Years from 2084 are PROVISIONAL: the 2084 patro had not been approved when
- * this table was compiled, so those month lengths may change. Verified
+ * Years from PROVISIONAL_FROM_YEAR onward are PROVISIONAL: their patro had
+ * not been approved when this table was compiled, so those month lengths
+ * may change. Verified
  * anchor: BS 1970-01-01 = AD 1913-04-13 (Sunday), and BS 2083-01-01 =
  * AD 2026-04-14; table day sums match both exactly.
  *
