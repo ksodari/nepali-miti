@@ -54,11 +54,11 @@ adToBs({ year: 2026, month: 12, day: 30 }); // { year: 2083, month: 9, day: 15 }
 bsToAd({ year: 2083, month: 9, day: 15 });  // { year: 2026, month: 12, day: 30 }
 adToBsString("2026-12-30");                 // "2083-09-15"
 bsToAdString("2083-09-15");                 // "2026-12-30"
-formatDual(todayBs());                      // "15 Poush 2083 (30 Dec 2026)"
-formatDistanceBs(todayBs(), parseBs("2083-10-01")); // "in 16 days"
+formatDual({ year: 2083, month: 9, day: 15 }); // "15 Poush 2083 (30 Dec 2026)"
+formatDistanceBs({ year: 2083, month: 9, day: 15 }, parseBs("2083-10-01")); // "in 16 days"
 
-formatBs(todayBs(), "dddd, DD MMMM YYYY");               // "Wednesday, 15 Poush 2083"
-formatBs(todayBs(), "DD MMMM YYYY", { language: "ne" }); // "१५ पुष २०८३"
+formatBs({ year: 2083, month: 9, day: 15 }, "dddd, DD MMMM YYYY"); // "Wednesday, 15 Poush 2083"
+formatBs({ year: 2083, month: 9, day: 15 }, "DD MMMM YYYY", { language: "ne" }); // "१५ पुष २०८३"
 parseBs("15 Poush 2083", "DD MMMM YYYY");                // { year: 2083, month: 9, day: 15 }
 ```
 
@@ -114,12 +114,15 @@ Invalid input throws typed errors — never silent wrong dates.
   Nirnayak Samiti, not a formula; the table was cross-checked across
   multiple published sources, with disagreements documented in
   `src/data.ts`.
-- **Years from 2084 are provisional** — the official patro had not been
-  approved when the data was compiled, and published tables disagree for
-  future years. Check with `yearStatus(year)` / `isProvisionalYear(year)`;
-  do not rely on provisional years for legal dates.
-- Festival data (currently BS 2083) comes from the Ministry of Home Affairs
-  Rajpatra holiday notice, cross-checked against additional sources; every
+- **Future years are provisional until Nepal officially decides them** —
+  published tables disagree for years whose patro is not yet approved.
+  Check any year with `yearStatus(year)` / `isProvisionalYear(year)`
+  (`PROVISIONAL_FROM_YEAR` gives the first provisional year); do not rely
+  on provisional years for legal dates.
+- Festival data for the included year(s) — call `festivalYears()` to see
+  exactly which — comes from the Ministry of Home Affairs Rajpatra
+  holiday notice for that year, cross-checked against additional
+  sources; every
   entry links its source and records when it was last checked. Festivals
   the official notice lists without a date are omitted, never guessed.
 - A scheduled workflow watches for each new BS year's official notice and
